@@ -268,15 +268,15 @@ budget_eval() {
     "cache_creation_st=" + (.cache_creation_input_tokens // 0 | tostring | @sh),
     "cache_read_st=" + (.cache_read_input_tokens // 0 | tostring | @sh),
     "total_events=" + (.total_events // 0 | tostring | @sh),
-    "session_id=" + (.session_id // "" | @sh),
-    "task_id=" + (.task_id // "" | @sh),
+    "session_id=" + (.session_id // "" | tostring | @sh),
+    "task_id=" + (.task_id // "" | tostring | @sh),
     "task_action_count=" + (.task_action_count // 0 | tostring | @sh),
     "task_input_tokens_st=" + (.task_input_tokens // 0 | tostring | @sh),
     "task_output_tokens_st=" + (.task_output_tokens // 0 | tostring | @sh),
     "task_token_count=" + (.task_token_count // 0 | tostring | @sh),
     "task_start_epoch=" + (.task_start_epoch // 0 | tostring | @sh),
-    "_prev_token_source=" + (.token_source // "" | @sh),
-    "_prev_model=" + (.model // "" | @sh)
+    "_prev_token_source=" + (.token_source // "" | tostring | @sh),
+    "_prev_model=" + (.model // "" | tostring | @sh)
   ' "$state" 2>/dev/null)" || { action_count=0; start_epoch=$now_epoch; token_count=0; input_tokens_st=0; peak_input_st=0; task_peak_input_st=0; output_tokens_st=0; cache_creation_st=0; cache_read_st=0; total_events=0; session_id=""; task_id=""; task_action_count=0; task_input_tokens_st=0; task_output_tokens_st=0; task_token_count=0; task_start_epoch=$now_epoch; _prev_token_source=""; _prev_model=""; }
 
   # AG-005: hydrate per-agent bucket for the current agent (if tagged).

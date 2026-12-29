@@ -2,6 +2,8 @@
 # shellcheck disable=SC2034  # PYTHON_EXEC_* set here, read externally via indirection
 # Tier 2.2: Python Exec Fragmentation evaluator
 # Detects subprocess.*/os.system/shell=True calls whose arguments are dynamically constructed
+# shellcheck source=/dev/null
+source "${BASH_SOURCE[0]%/*}/verdict.sh"
 
 PYTHON_EXEC_PASSED=true
 PYTHON_EXEC_REASON=""
@@ -92,11 +94,9 @@ python_exec_eval() {
   # No exec_api match — shell=True only → warn, else pass
   if [ ${#exec_lines[@]} -eq 0 ]; then
     if [ "$has_shell_true" = true ]; then
-      PYTHON_EXEC_PASSED=false
-      PYTHON_EXEC_SUBTYPE="shell_true"
-      PYTHON_EXEC_DECISION="$_shell_dec"
-      PYTHON_EXEC_REASON="[LaneKeep] WARN by PythonExec (Tier 2.2, score: 0.4)\nshell=True detected in Python content"
-      PYTHON_EXEC_HINT="WARN: shell=True enables command injection. Prefer list-form subprocess.run([...]) with shell=False."
+      _pe_found shell_true "$_shell_dec" \
+        "[LaneKeep] WARN by PythonExec (Tier 2.2, score: 0.4)\nshell=True detected in Python content" \
+        "WARN: shell=True enables command injection. Prefer list-form subprocess.run([...]) with shell=False."
       return 1
     fi
     return 0
@@ -118,6 +118,8 @@ python_exec_eval() {
   fi
   mapfile -t chr_lines < <(printf '%s\n' "$content" | timeout 1 grep -nP 'chr\(\d+\)\s*\+\s*chr\(\d+\)\s*\+\s*chr\(' 2>/dev/null | cut -d: -f1)
 
+  local _pe_best=-1
+
   # chr_chain proximity check (highest severity — precedence over fragmentation)
   local exec_l chr_l frag_l diff
   for exec_l in "${exec_lines[@]}"; do
@@ -125,12 +127,10 @@ python_exec_eval() {
       diff=$((exec_l - chr_l))
       [ "$diff" -lt 0 ] && diff=$((-diff))
       if [ "$diff" -le "$_window" ]; then
-        PYTHON_EXEC_PASSED=false
-        PYTHON_EXEC_SUBTYPE="chr_chain"
-        PYTHON_EXEC_DECISION="$_chr_dec"
-        PYTHON_EXEC_REASON="[LaneKeep] DENIED by PythonExec (Tier 2.2, score: 0.95)\nchr()-chain obfuscation within ${_window} lines of exec_api\nExec line: ${exec_l}, chr chain line: ${chr_l}"
-        PYTHON_EXEC_HINT="DENIED: subprocess argument assembled via chr(N)+chr(N) — obfuscation. Use literal arguments so LaneKeep can evaluate them."
-        return 1
+        _pe_found chr_chain "$_chr_dec" \
+          "[LaneKeep] DENIED by PythonExec (Tier 2.2, score: 0.95)\nchr()-chain obfuscation within ${_window} lines of exec_api\nExec line: ${exec_l}, chr chain line: ${chr_l}" \
+          "DENIED: subprocess argument assembled via chr(N)+chr(N) — obfuscation. Use literal arguments so LaneKeep can evaluate them."
+        break 2
       fi
     done
   done
@@ -141,25 +141,33 @@ python_exec_eval() {
       diff=$((exec_l - frag_l))
       [ "$diff" -lt 0 ] && diff=$((-diff))
       if [ "$diff" -le "$_window" ]; then
-        PYTHON_EXEC_PASSED=false
-        PYTHON_EXEC_SUBTYPE="fragmentation"
-        PYTHON_EXEC_DECISION="$_frag_dec"
-        PYTHON_EXEC_REASON="[LaneKeep] ESCALATED by PythonExec (Tier 2.2, score: 0.75)\nDynamic argument assembly within ${_window} lines of exec_api\nExec line: ${exec_l}, assembly line: ${frag_l}"
-        PYTHON_EXEC_HINT="DENIED: subprocess argument assembled via dynamic construction. Confirm intentional or use a literal LaneKeep can evaluate."
-        return 1
+        _pe_found fragmentation "$_frag_dec" \
+          "[LaneKeep] ESCALATED by PythonExec (Tier 2.2, score: 0.75)\nDynamic argument assembly within ${_window} lines of exec_api\nExec line: ${exec_l}, assembly line: ${frag_l}" \
+          "DENIED: subprocess argument assembled via dynamic construction. Confirm intentional or use a literal LaneKeep can evaluate."
+        break 2
       fi
     done
   done
 
   # exec_api present without fragmentation — if shell=True somewhere, warn
   if [ "$has_shell_true" = true ]; then
-    PYTHON_EXEC_PASSED=false
-    PYTHON_EXEC_SUBTYPE="shell_true"
-    PYTHON_EXEC_DECISION="$_shell_dec"
-    PYTHON_EXEC_REASON="[LaneKeep] WARN by PythonExec (Tier 2.2, score: 0.4)\nshell=True detected with exec_api"
-    PYTHON_EXEC_HINT="WARN: shell=True enables command injection. Prefer list-form subprocess.run([...]) with shell=False."
-    return 1
+    _pe_found shell_true "$_shell_dec" \
+      "[LaneKeep] WARN by PythonExec (Tier 2.2, score: 0.4)\nshell=True detected with exec_api" \
+      "WARN: shell=True enables command injection. Prefer list-form subprocess.run([...]) with shell=False."
   fi
 
+  if [ "$_pe_best" -ge 0 ]; then return 1; fi
   return 0
+}
+
+# Keep the strictest of the findings. Args: subtype decision reason hint
+_pe_found() {
+  verdict::rank "$2"
+  [ "$VERDICT_RANK" -gt "${_pe_best:--1}" ] || return 0
+  _pe_best=$VERDICT_RANK
+  PYTHON_EXEC_PASSED=false
+  PYTHON_EXEC_SUBTYPE="$1"
+  PYTHON_EXEC_DECISION="$2"
+  PYTHON_EXEC_REASON="$3"
+  PYTHON_EXEC_HINT="$4"
 }

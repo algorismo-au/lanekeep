@@ -225,17 +225,18 @@ input_pii_eval() {
       INPUT_PII_REASON="[LaneKeep] WARNING from InputPII (Tier 4)\nPII detected in tool input: ${detection_summary}"
       return 0
       ;;
-    deny)
-      INPUT_PII_PASSED=false
-      INPUT_PII_REASON="[LaneKeep] DENIED by InputPII (Tier 4)\nPII detected in tool input: ${detection_summary}\nSuggestion: Remove PII from tool input before proceeding"
-      INPUT_PII_HINT="DENIED: PII detected in tool input (pii). Remove sensitive data before retrying."
-      return 1
-      ;;
-    ask|*)
+    ask|allow)
       INPUT_PII_PASSED=false
       INPUT_PII_DECISION="ask"
       INPUT_PII_REASON="[LaneKeep] NEEDS APPROVAL — InputPII (Tier 4)\nPII detected in tool input: ${detection_summary}\nThis operation contains PII and requires user confirmation"
       INPUT_PII_HINT="APPROVAL NEEDED: Possible PII in input (pii). Human review required."
+      return 1
+      ;;
+    *)  # "deny", and any word we don't know
+      INPUT_PII_PASSED=false
+      INPUT_PII_DECISION="deny"
+      INPUT_PII_REASON="[LaneKeep] DENIED by InputPII (Tier 4)\nPII detected in tool input: ${detection_summary}\nSuggestion: Remove PII from tool input before proceeding"
+      INPUT_PII_HINT="DENIED: PII detected in tool input (pii). Remove sensitive data before retrying."
       return 1
       ;;
   esac

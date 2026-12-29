@@ -72,7 +72,7 @@ multi_session_eval() {
     "cum_deny=" + (.decisions.deny // 0 | tostring | @sh),
     "cum_ask=" + (.decisions.ask // 0 | tostring | @sh),
     "cum_cost=" + (.total_cost // 0 | tostring | @sh),
-    "top_denied_tool=" + ((.top_denied_tools // {} | to_entries | sort_by(-.value) | first // {key:""}) | .key | @sh),
+    "top_denied_tool=" + ((.top_denied_tools // {} | to_entries | sort_by(-.value) | first // {key:""}) | .key | tostring | @sh),
     "top_denied_count=" + ((.top_denied_tools // {} | to_entries | sort_by(-.value) | first // {value:0}) | .value | tostring | @sh)
   ' "$cumfile" 2>/dev/null)" || return 0
 

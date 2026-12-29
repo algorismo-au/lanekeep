@@ -82,13 +82,16 @@ semantic_eval() {
   local _defaults_file="${LANEKEEP_DIR:-}/defaults/lanekeep.json"
   local provider model api_key_env timeout_s on_error
   eval "$(jq -r --slurpfile defs "$_defaults_file" '
+    def dec: if type == "string" then . else "deny" end;
     ($defs[0].evaluators.semantic) as $d |
-    "provider=" + (.evaluators.semantic.provider // $d.provider // "anthropic" | @sh),
-    "model=" + (.evaluators.semantic.model // $d.model | @sh),
-    "api_key_env=" + (.evaluators.semantic.api_key_env // $d.api_key_env // "ANTHROPIC_API_KEY" | @sh),
+    "provider=" + (.evaluators.semantic.provider // $d.provider // "anthropic" | tostring | @sh),
+    "model=" + (.evaluators.semantic.model // $d.model | tostring | @sh),
+    "api_key_env=" + (.evaluators.semantic.api_key_env // $d.api_key_env // "ANTHROPIC_API_KEY" | tostring | @sh),
     "timeout_s=" + (.evaluators.semantic.timeout // $d.timeout // 10 | tostring | @sh),
-    "on_error=" + (.evaluators.semantic.on_error // $d.on_error // "deny" | @sh)
+    "on_error=" + (.evaluators.semantic.on_error // $d.on_error // "deny" | dec | @sh)
   ' "$config")"
+  # Only "allow" lets a call through when the check fails
+  [ "$on_error" = "allow" ] || on_error="deny"
 
   # Validate api_key_env against allowlist (VULN-04/05: prevent env var exfiltration)
   local _allowed_api_key_envs="ANTHROPIC_API_KEY OPENAI_API_KEY"

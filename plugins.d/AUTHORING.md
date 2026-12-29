@@ -156,6 +156,8 @@ Plugins can return three decision types:
 | `ask` | Prompts the user for approval | Risky but sometimes legitimate actions |
 | `warn` | Allows but injects a warning | Informational — user should know but needn't approve |
 
+Any other word denies the call. `allow` leaves the call to the other checks.
+
 **Precedence**: `deny > ask > warn`. If plugin A returns `deny` and plugin B
 returns `ask`, the final decision is `deny`. Multiple `warn` reasons are
 concatenated with `;`.

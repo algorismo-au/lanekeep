@@ -795,12 +795,12 @@ cmd_test() {
 
   local decision idx rule_id category source reason
   eval "$(printf '%s' "$result" | jq -r '
-    "decision=" + (.decision | @sh),
+    "decision=" + (.decision | tostring | @sh),
     "idx=" + (.index | tostring | @sh),
-    "rule_id=" + (.id // "?" | @sh),
-    "category=" + (.category | @sh),
-    "source=" + (.source | @sh),
-    "reason=" + (.reason | @sh)')"
+    "rule_id=" + (.id // "?" | tostring | @sh),
+    "category=" + (.category | tostring | @sh),
+    "source=" + (.source | tostring | @sh),
+    "reason=" + (.reason | tostring | @sh)')"
 
   local match_desc
   match_desc=$(printf '%s' "$result" | jq -r '.match | to_entries | map(.key + "=" + (.value | tostring)) | join(", ")')

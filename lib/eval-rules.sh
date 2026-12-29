@@ -840,14 +840,14 @@ rules_eval() {
   # Extract all matched rule fields in a single jq call (7→1 subprocess)
   local decision reason intent index rule_id category compliance source
   eval "$(printf '%s' "$result" | jq -r '
-    "decision=" + (.decision | @sh),
-    "reason=" + (.reason | @sh),
-    "intent=" + (.intent // "" | @sh),
+    "decision=" + (.decision | tostring | @sh),
+    "reason=" + (.reason | tostring | @sh),
+    "intent=" + (.intent // "" | tostring | @sh),
     "index=" + (.index | tostring | @sh),
-    "rule_id=" + (.rule_id // "" | @sh),
-    "category=" + (.category | @sh),
-    "source=" + (.source // "default" | @sh),
-    "compliance=" + (.compliance // "" | @sh),
+    "rule_id=" + (.rule_id // "" | tostring | @sh),
+    "category=" + (.category | tostring | @sh),
+    "source=" + (.source // "default" | tostring | @sh),
+    "compliance=" + (.compliance // "" | tostring | @sh),
     "RULES_COMPLIANCE=" + (.compliance_arr // [] | tojson | @sh),
     "RULES_COMPLIANCE_TAGS=" + (.compliance_tags // [] | tojson | @sh)')"
   RULES_INTENT="$intent"

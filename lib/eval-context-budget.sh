@@ -40,10 +40,11 @@ context_budget_eval() {
     decision="${_CFG_CONTEXT_BUDGET_DECISION:-ask}"
   elif [ -f "${LANEKEEP_CONFIG_FILE:-}" ]; then
     eval "$(jq -r '
+    def dec: if type == "string" then . else "deny" end;
       "context_window_size=" + (.budget.context_window_size // "" | tostring | @sh),
       "soft_percent=" + (.budget.context_soft_percent // "" | tostring | @sh),
       "hard_percent=" + (.budget.context_hard_percent // "" | tostring | @sh),
-      "decision=" + (.evaluators.context_budget.decision // "ask" | @sh)
+      "decision=" + (.evaluators.context_budget.decision // "ask" | dec | @sh)
     ' "$LANEKEEP_CONFIG_FILE" 2>/dev/null)" || true
   fi
 
@@ -64,6 +65,10 @@ context_budget_eval() {
   fi
   # Decision default (shared between token + action-count paths)
   decision="${decision:-ask}"
+  case "$decision" in
+    allow|warn|ask|deny) ;;
+    *) decision="deny" ;;
+  esac
 
   # ── Action-count signal (opt-in via .budget.action_count_warn / _hard) ──
   # Orthogonal to token utilization: catches long sessions full of cheap

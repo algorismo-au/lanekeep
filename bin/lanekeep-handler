@@ -40,6 +40,7 @@ _fixer_advisory_capture() {
 
 # Phase 1: Always-needed modules (config resolution, license tier)
 source "$LANEKEEP_DIR/lib/config.sh"
+source "$LANEKEEP_DIR/lib/verdict.sh"
 source "$LANEKEEP_DIR/lib/license.sh"
 resolve_license_tier
 
@@ -57,19 +58,19 @@ _REQ_EXTRACT=$(printf '%s' "$RAW_INPUT" | jq -r '
   elif (has("tool_name") and has("tool_input")) | not then empty
   else
     "REQUEST=" + (tojson | @sh),
-    "TOOL_NAME=" + (.tool_name // "" | @sh),
+    "TOOL_NAME=" + (.tool_name // "" | tostring | @sh),
     "TOOL_INPUT=" + (.tool_input // {} | tojson | @sh),
-    "TOOL_USE_ID=" + (.tool_use_id // "" | @sh),
-    "HOOK_EVENT=" + (.hook_event_name // "PreToolUse" | @sh),
-    "SESSION_ID=" + (.session_id // "" | @sh),
-    "TRANSCRIPT_PATH=" + (.transcript_path // "" | @sh),
-    "_TRACE_AGENT_ID=" + (.agent_id // "" | @sh),
-    "_TRACE_PARENT_SESSION_ID=" + (.parent_session_id // "" | @sh),
-    "_TRACE_SPAWNED_BY=" + (.spawned_by // "" | @sh),
-    "_TRACE_AGENT_DEPTH=" + (if has("agent_depth") then .agent_depth | tostring else "" end | @sh),
-    "_TRACE_AGENT_TYPE=" + (.agent_type // "" | @sh),
-    "_TRACE_ISOLATION_TYPE=" + (.isolation_type // "" | @sh),
-    "_TRACE_IS_BACKGROUND=" + (if .is_background == true then "true" elif .is_background == false then "false" else "" end | @sh)
+    "TOOL_USE_ID=" + (.tool_use_id // "" | tostring | @sh),
+    "HOOK_EVENT=" + (.hook_event_name // "PreToolUse" | tostring | @sh),
+    "SESSION_ID=" + (.session_id // "" | tostring | @sh),
+    "TRANSCRIPT_PATH=" + (.transcript_path // "" | tostring | @sh),
+    "_TRACE_AGENT_ID=" + (.agent_id // "" | tostring | @sh),
+    "_TRACE_PARENT_SESSION_ID=" + (.parent_session_id // "" | tostring | @sh),
+    "_TRACE_SPAWNED_BY=" + (.spawned_by // "" | tostring | @sh),
+    "_TRACE_AGENT_DEPTH=" + (if has("agent_depth") then .agent_depth | tostring else "" end | tostring | @sh),
+    "_TRACE_AGENT_TYPE=" + (.agent_type // "" | tostring | @sh),
+    "_TRACE_ISOLATION_TYPE=" + (.isolation_type // "" | tostring | @sh),
+    "_TRACE_IS_BACKGROUND=" + (if .is_background == true then "true" elif .is_background == false then "false" else "" end | tostring | @sh)
   end' 2>/dev/null) || _REQ_EXTRACT=""
 
 if [ -z "$_REQ_EXTRACT" ]; then
@@ -190,8 +191,9 @@ _CFG_RISK_WARN_THRESHOLD=""
 _CFG_RISK_ASK_THRESHOLD=""
 if [ -f "${LANEKEEP_CONFIG_FILE:-}" ]; then
   eval "$(jq -r '
+    def dec: if type == "string" then . else "deny" end;
     "_CFG_RULES_COUNT=" + (.rules | length | tostring | @sh),
-    "_CFG_HAS_POLICIES=" + (if has("policies") and (.policies | length > 0) then "true" else "false" end | @sh),
+    "_CFG_HAS_POLICIES=" + (if has("policies") and (.policies | length > 0) then "true" else "false" end | tostring | @sh),
     "_CFG_MAX_ACTIONS=" + (.budget.max_actions // "" | tostring | @sh),
     "_CFG_TIMEOUT_SECONDS=" + (.budget.timeout_seconds // "" | tostring | @sh),
     "_CFG_MAX_TOKENS=" + (.budget.max_tokens // "" | tostring | @sh),
@@ -210,66 +212,66 @@ if [ -f "${LANEKEEP_CONFIG_FILE:-}" ]; then
     "_CFG_MAX_TASK_TOKENS=" + (.budget.max_task_tokens // "" | tostring | @sh),
     "_CFG_MAX_TASK_TIME=" + (.budget.max_task_time_seconds // "" | tostring | @sh),
     "_CFG_MAX_TASK_COST=" + (.budget.max_task_cost // "" | tostring | @sh),
-    "_CFG_PLUGIN_HASHES=" + ((.plugins.allowed_hashes // {} | to_entries | map("\(.key)=\(.value)") | join(";")) | @sh),
-    "_CFG_PLUGIN_CRASH_POLICY=" + ((.plugins.crash_policy // "deny") | @sh),
+    "_CFG_PLUGIN_HASHES=" + ((.plugins.allowed_hashes // {} | to_entries | map("\(.key)=\(.value)") | join(";")) | tostring | @sh),
+    "_CFG_PLUGIN_CRASH_POLICY=" + ((.plugins.crash_policy // "deny") | tostring | @sh),
     "_CFG_PLUGIN_TIMEOUT=" + ((.plugins.timeout // 5) | tostring | @sh),
-    "_CFG_HIDDEN_TEXT_ENABLED=" + (if .evaluators.hidden_text.enabled == false then "false" else "true" end | @sh),
-    "_CFG_INPUT_PII_ENABLED=" + (if .evaluators.input_pii.enabled == false then "false" else "true" end | @sh),
-    "_CFG_RESULT_TRANSFORM_ENABLED=" + (if .evaluators.result_transform.enabled == false then "false" else "true" end | @sh),
-    "_CFG_SEMANTIC_ENABLED=" + (if .evaluators.semantic.enabled == false then "false" else "true" end | @sh),
-    "_CFG_WORKFLOW_INJECT_ENABLED=" + (if .evaluators.workflow_injection.enabled == false then "false" else "true" end | @sh),
+    "_CFG_HIDDEN_TEXT_ENABLED=" + (if .evaluators.hidden_text.enabled == false then "false" else "true" end | tostring | @sh),
+    "_CFG_INPUT_PII_ENABLED=" + (if .evaluators.input_pii.enabled == false then "false" else "true" end | tostring | @sh),
+    "_CFG_RESULT_TRANSFORM_ENABLED=" + (if .evaluators.result_transform.enabled == false then "false" else "true" end | tostring | @sh),
+    "_CFG_SEMANTIC_ENABLED=" + (if .evaluators.semantic.enabled == false then "false" else "true" end | tostring | @sh),
+    "_CFG_WORKFLOW_INJECT_ENABLED=" + (if .evaluators.workflow_injection.enabled == false then "false" else "true" end | tostring | @sh),
     # -- Repo content injection evaluator (Tier 2.5.5) --
-    "_CFG_RI_ENABLED=" + (if .evaluators.repo_injection.enabled == false then "false" else "true" end | @sh),
+    "_CFG_RI_ENABLED=" + (if .evaluators.repo_injection.enabled == false then "false" else "true" end | tostring | @sh),
     "_CFG_RI_MAX_SCAN_BYTES=" + (.evaluators.repo_injection.max_scan_bytes // 262144 | tostring | @sh),
     "_CFG_RI_INCLUDE_EXTS=" + (.evaluators.repo_injection.include_extensions // [] | join("\u001e") | @sh),
     "_CFG_RI_ALWAYS_BASENAMES=" + (.evaluators.repo_injection.always_scan_basenames // [] | join("\u001e") | @sh),
     "_CFG_RI_ALWAYS_PATHS=" + (.evaluators.repo_injection.always_scan_paths // [] | join("\u001e") | @sh),
     "_CFG_RI_SKIP_PATHS=" + (.evaluators.repo_injection.skip_paths // [] | join("\u001e") | @sh),
-    "_CFG_RI_AUTHORITY_ENABLED=" + (if .evaluators.repo_injection.classes.authority_injection.enabled == false then "false" else "true" end | @sh),
-    "_CFG_RI_AUTHORITY_DECISION=" + (.evaluators.repo_injection.classes.authority_injection.decision // "warn" | @sh),
+    "_CFG_RI_AUTHORITY_ENABLED=" + (if .evaluators.repo_injection.classes.authority_injection.enabled == false then "false" else "true" end | tostring | @sh),
+    "_CFG_RI_AUTHORITY_DECISION=" + (.evaluators.repo_injection.classes.authority_injection.decision // "warn" | dec | @sh),
     "_CFG_RI_AUTHORITY_PATTERNS=" + (.evaluators.repo_injection.classes.authority_injection.patterns // [] | join("\u001e") | @sh),
-    "_CFG_RI_ROLE_ENABLED=" + (if .evaluators.repo_injection.classes.role_reset.enabled == false then "false" else "true" end | @sh),
-    "_CFG_RI_ROLE_DECISION=" + (.evaluators.repo_injection.classes.role_reset.decision // "warn" | @sh),
+    "_CFG_RI_ROLE_ENABLED=" + (if .evaluators.repo_injection.classes.role_reset.enabled == false then "false" else "true" end | tostring | @sh),
+    "_CFG_RI_ROLE_DECISION=" + (.evaluators.repo_injection.classes.role_reset.decision // "warn" | dec | @sh),
     "_CFG_RI_ROLE_PATTERNS=" + (.evaluators.repo_injection.classes.role_reset.patterns // [] | join("\u001e") | @sh),
-    "_CFG_RI_FORCING_ENABLED=" + (if .evaluators.repo_injection.classes.tool_forcing.enabled == false then "false" else "true" end | @sh),
-    "_CFG_RI_FORCING_DECISION=" + (.evaluators.repo_injection.classes.tool_forcing.decision // "ask" | @sh),
+    "_CFG_RI_FORCING_ENABLED=" + (if .evaluators.repo_injection.classes.tool_forcing.enabled == false then "false" else "true" end | tostring | @sh),
+    "_CFG_RI_FORCING_DECISION=" + (.evaluators.repo_injection.classes.tool_forcing.decision // "ask" | dec | @sh),
     "_CFG_RI_FORCING_PATTERNS=" + (.evaluators.repo_injection.classes.tool_forcing.patterns // [] | join("\u001e") | @sh),
-    "_CFG_RI_ENCODED_ENABLED=" + (if .evaluators.repo_injection.classes.encoded_payload.enabled == false then "false" else "true" end | @sh),
-    "_CFG_RI_ENCODED_DECISION=" + (.evaluators.repo_injection.classes.encoded_payload.decision // "ask" | @sh),
+    "_CFG_RI_ENCODED_ENABLED=" + (if .evaluators.repo_injection.classes.encoded_payload.enabled == false then "false" else "true" end | tostring | @sh),
+    "_CFG_RI_ENCODED_DECISION=" + (.evaluators.repo_injection.classes.encoded_payload.decision // "ask" | dec | @sh),
     "_CFG_RI_ENCODED_PATTERNS=" + (.evaluators.repo_injection.classes.encoded_payload.patterns // [] | join("\u001e") | @sh),
-    "_CFG_RI_INVIS_ENABLED=" + (if .evaluators.repo_injection.classes.invisible_char.enabled == false then "false" else "true" end | @sh),
-    "_CFG_RI_INVIS_DECISION=" + (.evaluators.repo_injection.classes.invisible_char.decision // "deny" | @sh),
+    "_CFG_RI_INVIS_ENABLED=" + (if .evaluators.repo_injection.classes.invisible_char.enabled == false then "false" else "true" end | tostring | @sh),
+    "_CFG_RI_INVIS_DECISION=" + (.evaluators.repo_injection.classes.invisible_char.decision // "deny" | dec | @sh),
     "_CFG_RI_INVIS_PATTERNS=" + (.evaluators.repo_injection.classes.invisible_char.patterns // [] | join("\u001e") | @sh),
-    "_CFG_RI_MEMORY_ENABLED=" + (if .evaluators.repo_injection.classes.memory_poison.enabled == false then "false" else "true" end | @sh),
-    "_CFG_RI_MEMORY_DECISION=" + (.evaluators.repo_injection.classes.memory_poison.decision // "warn" | @sh),
+    "_CFG_RI_MEMORY_ENABLED=" + (if .evaluators.repo_injection.classes.memory_poison.enabled == false then "false" else "true" end | tostring | @sh),
+    "_CFG_RI_MEMORY_DECISION=" + (.evaluators.repo_injection.classes.memory_poison.decision // "warn" | dec | @sh),
     "_CFG_RI_MEMORY_PATTERNS=" + (.evaluators.repo_injection.classes.memory_poison.patterns // [] | join("\u001e") | @sh),
     # -- Python exec fragmentation evaluator (Tier 2.2) --
-    "_CFG_PYTHON_EXEC_ENABLED=" + (if .evaluators.python_exec.enabled == false then "false" else "true" end | @sh),
+    "_CFG_PYTHON_EXEC_ENABLED=" + (if .evaluators.python_exec.enabled == false then "false" else "true" end | tostring | @sh),
     "_CFG_PYTHON_EXEC_APIS=" + (.evaluators.python_exec.exec_apis // [] | join("") | @sh),
     "_CFG_PYTHON_EXEC_FRAG_PATTERNS=" + (.evaluators.python_exec.fragmentation_patterns // [] | join("") | @sh),
     "_CFG_PYTHON_EXEC_WINDOW=" + (.evaluators.python_exec.fragmentation_window // 10 | tostring | @sh),
-    "_CFG_PYTHON_EXEC_SHELL_TRUE_DECISION=" + (.evaluators.python_exec.shell_true_decision // "warn" | @sh),
-    "_CFG_PYTHON_EXEC_FRAG_DECISION=" + (.evaluators.python_exec.fragmentation_decision // "ask" | @sh),
-    "_CFG_PYTHON_EXEC_CHR_CHAIN_DECISION=" + (.evaluators.python_exec.chr_chain_decision // "deny" | @sh),
+    "_CFG_PYTHON_EXEC_SHELL_TRUE_DECISION=" + (.evaluators.python_exec.shell_true_decision // "warn" | dec | @sh),
+    "_CFG_PYTHON_EXEC_FRAG_DECISION=" + (.evaluators.python_exec.fragmentation_decision // "ask" | dec | @sh),
+    "_CFG_PYTHON_EXEC_CHR_CHAIN_DECISION=" + (.evaluators.python_exec.chr_chain_decision // "deny" | dec | @sh),
     # -- Narration evaluator (Tier 3.1) --
-    "_CFG_NARRATION_ENABLED=" + (if .evaluators.narration.enabled == false then "false" else "true" end | @sh),
+    "_CFG_NARRATION_ENABLED=" + (if .evaluators.narration.enabled == false then "false" else "true" end | tostring | @sh),
     "_CFG_NARRATION_PATTERNS=" + (.evaluators.narration.patterns // [] | join("") | @sh),
     "_CFG_NARRATION_WHITELIST_PATHS=" + (.evaluators.narration.whitelist_paths // [] | join("") | @sh),
-    "_CFG_NARRATION_DECISION=" + (.evaluators.narration.decision // "ask" | @sh),
+    "_CFG_NARRATION_DECISION=" + (.evaluators.narration.decision // "ask" | dec | @sh),
     # -- Session write-then-execute evaluator (Tier 2.1) --
-    "_CFG_SESSION_WRITE_EXEC_ENABLED=" + (if .evaluators.session_write_exec.enabled == false then "false" else "true" end | @sh),
-    "_CFG_SESSION_WRITE_EXEC_SURFACE_AS=" + (.evaluators.session_write_exec.surface_as // "info" | @sh),
+    "_CFG_SESSION_WRITE_EXEC_ENABLED=" + (if .evaluators.session_write_exec.enabled == false then "false" else "true" end | tostring | @sh),
+    "_CFG_SESSION_WRITE_EXEC_SURFACE_AS=" + (.evaluators.session_write_exec.surface_as // "info" | if type == "string" then . else "warn" end | tostring | @sh),
     "_CFG_SESSION_WRITE_EXEC_EXCLUDE_EXTS=" + ((.evaluators.session_write_exec.exclude_extensions // [".md", ".json", ".yaml", ".yml", ".txt"]) | join(" ") | @sh),
     # -- Context budget evaluator --
-    "_CFG_CONTEXT_BUDGET_ENABLED=" + (if .evaluators.context_budget.enabled == false then "false" else "true" end | @sh),
+    "_CFG_CONTEXT_BUDGET_ENABLED=" + (if .evaluators.context_budget.enabled == false then "false" else "true" end | tostring | @sh),
     "_CFG_CONTEXT_WINDOW_SIZE=" + (.budget.context_window_size // "" | tostring | @sh),
     "_CFG_CONTEXT_SOFT_PERCENT=" + (.budget.context_soft_percent // "" | tostring | @sh),
     "_CFG_CONTEXT_HARD_PERCENT=" + (.budget.context_hard_percent // "" | tostring | @sh),
-    "_CFG_CONTEXT_BUDGET_DECISION=" + (.evaluators.context_budget.decision // "ask" | @sh),
+    "_CFG_CONTEXT_BUDGET_DECISION=" + (.evaluators.context_budget.decision // "ask" | dec | @sh),
     "_CFG_CONTEXT_ACTION_WARN=" + (.budget.action_count_warn // "" | tostring | @sh),
     "_CFG_CONTEXT_ACTION_HARD=" + (.budget.action_count_hard // "" | tostring | @sh),
     # -- Multi-session evaluator --
-    "_CFG_MULTI_SESSION_ENABLED=" + (if .evaluators.multi_session.enabled == false then "false" else "true" end | @sh),
+    "_CFG_MULTI_SESSION_ENABLED=" + (if .evaluators.multi_session.enabled == false then "false" else "true" end | tostring | @sh),
     "_CFG_MULTI_DENY_RATE=" + (.evaluators.multi_session.deny_rate_threshold // "" | tostring | @sh),
     "_CFG_MULTI_TOOL_DENY=" + (.evaluators.multi_session.tool_deny_threshold // "" | tostring | @sh),
     "_CFG_MULTI_COST_WARN=" + (.evaluators.multi_session.cost_warn_percent // "" | tostring | @sh),
@@ -279,28 +281,28 @@ if [ -f "${LANEKEEP_CONFIG_FILE:-}" ]; then
     "_CFG_HARD_BLOCKS_REGEX=" + (.hard_blocks_regex // [] | join("\n") | @sh),
     "_CFG_HARD_BLOCK_OVERRIDES=" + (.hard_block_overrides // {} | to_entries | map("\(.key)=\(.value)") | join("\n") | @sh),
     # -- Hidden text evaluator (RS \x1e delimiter for pattern arrays) --
-    "_CFG_HT_ANSI_ENABLED=" + (if .evaluators.hidden_text.ansi.enabled == false then "false" else "true" end | @sh),
+    "_CFG_HT_ANSI_ENABLED=" + (if .evaluators.hidden_text.ansi.enabled == false then "false" else "true" end | tostring | @sh),
     "_CFG_HT_ANSI_PATTERNS=" + (.evaluators.hidden_text.ansi.patterns // [] | join("\u001e") | @sh),
-    "_CFG_HT_ANSI_DECISION=" + (.evaluators.hidden_text.ansi.decision // "deny" | @sh),
-    "_CFG_HT_CSS_ENABLED=" + (if .evaluators.hidden_text.css_hiding.enabled == false then "false" else "true" end | @sh),
+    "_CFG_HT_ANSI_DECISION=" + (.evaluators.hidden_text.ansi.decision // "deny" | dec | @sh),
+    "_CFG_HT_CSS_ENABLED=" + (if .evaluators.hidden_text.css_hiding.enabled == false then "false" else "true" end | tostring | @sh),
     "_CFG_HT_CSS_PATTERNS=" + (.evaluators.hidden_text.css_hiding.patterns // [] | join("\u001e") | @sh),
-    "_CFG_HT_CSS_DECISION=" + (.evaluators.hidden_text.css_hiding.decision // "ask" | @sh),
-    "_CFG_HT_HTML_ENABLED=" + (if .evaluators.hidden_text.html_injection.enabled == false then "false" else "true" end | @sh),
+    "_CFG_HT_CSS_DECISION=" + (.evaluators.hidden_text.css_hiding.decision // "ask" | dec | @sh),
+    "_CFG_HT_HTML_ENABLED=" + (if .evaluators.hidden_text.html_injection.enabled == false then "false" else "true" end | tostring | @sh),
     "_CFG_HT_HTML_PATTERNS=" + (.evaluators.hidden_text.html_injection.patterns // [] | join("\u001e") | @sh),
-    "_CFG_HT_HTML_DECISION=" + (.evaluators.hidden_text.html_injection.decision // "ask" | @sh),
+    "_CFG_HT_HTML_DECISION=" + (.evaluators.hidden_text.html_injection.decision // "ask" | dec | @sh),
     # -- Input PII evaluator --
-    "_CFG_INPUT_PII_ON_DETECT=" + (.evaluators.input_pii.on_detect // "ask" | @sh),
+    "_CFG_INPUT_PII_ON_DETECT=" + (.evaluators.input_pii.on_detect // "ask" | dec | @sh),
     "_CFG_INPUT_PII_PATTERNS=" + ((.evaluators.input_pii.pii_patterns // .evaluators.result_transform.pii_patterns // []) | join("\u001e") | @sh),
     "_CFG_INPUT_PII_COMPLIANCE=" + (.evaluators.input_pii.compliance_by_category.pii // .evaluators.result_transform.compliance_by_category.pii // [] | tojson | @sh),
-    "_CFG_INPUT_PII_HAS_TOOLS=" + (if (.evaluators.input_pii | has("tools")) and (.evaluators.input_pii.tools | length > 0) then "true" else "false" end | @sh),
+    "_CFG_INPUT_PII_HAS_TOOLS=" + (if (.evaluators.input_pii | has("tools")) and (.evaluators.input_pii.tools | length > 0) then "true" else "false" end | tostring | @sh),
     "_CFG_INPUT_PII_TOOLS=" + (.evaluators.input_pii.tools // [] | join(",") | @sh),
-    "_CFG_MCP_INVENTORY_ENABLED=" + (if .policies.mcp_inventory.enabled == true then "true" else "false" end | @sh),
+    "_CFG_MCP_INVENTORY_ENABLED=" + (if .policies.mcp_inventory.enabled == true then "true" else "false" end | tostring | @sh),
     "_CFG_INPUT_PII_ALLOWLIST=" + ((.evaluators.input_pii.pii_allowlist // []) | join("\u001e") | @sh),
-    "_CFG_HEADLESS_DIR=" + (.headless.escalation_dir // "" | @sh),
+    "_CFG_HEADLESS_DIR=" + (.headless.escalation_dir // "" | tostring | @sh),
     "_CFG_HEADLESS_TAIL=" + (.headless.include_trace_tail_lines // 20 | tostring | @sh),
-    "_CFG_SCOPE_ENABLED=" + (if .evaluators.scope_containment.enabled == false then "false" else "true" end | @sh),
-    "_CFG_SCOPE_DECISION=" + (.evaluators.scope_containment.decision // "deny" | @sh),
-    "_CFG_RISK_ENABLED=" + (if .evaluators.risk_score.enabled == true then "true" else "false" end | @sh),
+    "_CFG_SCOPE_ENABLED=" + (if .evaluators.scope_containment.enabled == false then "false" else "true" end | tostring | @sh),
+    "_CFG_SCOPE_DECISION=" + (.evaluators.scope_containment.decision // "deny" | dec | @sh),
+    "_CFG_RISK_ENABLED=" + (if .evaluators.risk_score.enabled == true then "true" else "false" end | tostring | @sh),
     "_CFG_RISK_WARN_THRESHOLD=" + (.evaluators.risk_score.warn_threshold // "" | tostring | @sh),
     "_CFG_RISK_ASK_THRESHOLD=" + (.evaluators.risk_score.ask_threshold // "" | tostring | @sh)
   ' "$LANEKEEP_CONFIG_FILE" 2>/dev/null)" || true
@@ -392,8 +394,7 @@ case "$HOOK_EVENT" in
 
     # --- Tier 0: Config integrity ---
     if ! verify_config_integrity; then
-      BLOCKED=true
-      BLOCK_REASON="$INTEGRITY_REASON"
+      verdict::add deny "$INTEGRITY_REASON"
       RESULTS+=("$(printf '{"name":"ConfigIntegrity","tier":0,"score":1.0,"passed":false,"detail":"%s"}' "$(_json_escape "$INTEGRITY_REASON")")")
     fi
 
@@ -401,9 +402,7 @@ case "$HOOK_EVENT" in
     if [ "$BLOCKED" = false ]; then
       # shellcheck disable=SC2153  # TOOL_NAME set by eval "$_REQ_EXTRACT" above
       if ! schema_eval "$TOOL_NAME"; then
-        BLOCKED=true
-        BLOCK_REASON="$SCHEMA_REASON"
-        BLOCK_DECISION="deny"
+        verdict::add deny "$SCHEMA_REASON"
       fi
       _se_score=1; [ "$SCHEMA_PASSED" = true ] && _se_score=0
       RESULTS+=("$(printf '{"name":"SchemaEvaluator","tier":0.5,"score":%d,"passed":%s,"detail":"%s"}' \
@@ -419,9 +418,7 @@ case "$HOOK_EVENT" in
       if declare -f scope_containment_eval >/dev/null 2>&1; then
         # shellcheck disable=SC2153  # TOOL_NAME/TOOL_INPUT set by eval "$_REQ_EXTRACT" above
         if ! scope_containment_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-          BLOCKED=true
-          BLOCK_REASON="$SCOPE_REASON"
-          BLOCK_DECISION="$SCOPE_DECISION"
+          verdict::add "$SCOPE_DECISION" "$SCOPE_REASON"
         fi
         _sc_score="0.9"; [ "$SCOPE_PASSED" = true ] && _sc_score="0"
         RESULTS+=("$(printf '{"name":"ScopeContainmentEvaluator","tier":0.6,"score":%s,"passed":%s,"detail":"%s","compliance":["OWASP-ASI02","CWE-73"]}' \
@@ -448,15 +445,11 @@ case "$HOOK_EVENT" in
       if ! hardblock_check "$TOOL_NAME" "$TOOL_INPUT"; then
         if [ "$HARDBLOCK_DECISION" = "ask" ]; then
           # Escalated hardblock (Control 1) — let later tiers run; final decision is ask
-          BLOCK_DECISION="ask"
-          BLOCK_REASON="$HARDBLOCK_REASON"
-          BLOCK_HINT="${HARDBLOCK_HINT:-}"
+          verdict::add ask "$HARDBLOCK_REASON" "${HARDBLOCK_HINT:-}"
         else
-          BLOCKED=true
-          BLOCK_REASON="$HARDBLOCK_REASON"
-          BLOCK_HINT="${HARDBLOCK_HINT:-}"
+          verdict::add deny "$HARDBLOCK_REASON" "${HARDBLOCK_HINT:-}"
         fi
-        RESULTS+=("$(printf '{"name":"HardBlock","tier":1,"score":1.0,"passed":false,"detail":"%s","escalated":%s}' "$(_json_escape "$BLOCK_REASON")" "$HARDBLOCK_ESCALATED")")
+        RESULTS+=("$(printf '{"name":"HardBlock","tier":1,"score":1.0,"passed":false,"detail":"%s","escalated":%s}' "$(_json_escape "$HARDBLOCK_REASON")" "$HARDBLOCK_ESCALATED")")
       fi
     fi
 
@@ -465,19 +458,9 @@ case "$HOOK_EVENT" in
       # Unified decision table (content-aware rules)
       if [ "$BLOCKED" = false ]; then
         if ! rules_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-          if [ "$RULES_DECISION" = "ask" ]; then
-            # "ask" doesn't block — let later tiers run, then escalate
-            BLOCK_DECISION="ask"
-            BLOCK_REASON="$RULES_REASON"
-            BLOCK_HINT="${RULES_HINT:-}"
-          else
-            BLOCKED=true
-            BLOCK_REASON="$RULES_REASON"
-            BLOCK_HINT="${RULES_HINT:-}"
-            BLOCK_DECISION="$RULES_DECISION"
-          fi
+          verdict::add "$RULES_DECISION" "$RULES_REASON" "${RULES_HINT:-}"
         elif [ "$RULES_DECISION" = "warn" ]; then
-          WARN_REASON="$RULES_REASON"
+          verdict::add warn "$RULES_REASON"
         fi
       fi
       _re_score=1; _re_intent=""
@@ -489,9 +472,7 @@ case "$HOOK_EVENT" in
       # Legacy: codediff only (hardblock now runs unconditionally at Tier 1)
       if [ "$BLOCKED" = false ]; then
         if ! codediff_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-          BLOCKED=true
-          BLOCK_REASON="$CODEDIFF_REASON"
-          BLOCK_DECISION="$CODEDIFF_DECISION"
+          verdict::add "$CODEDIFF_DECISION" "$CODEDIFF_REASON"
         fi
         _cd_score="0.9"; [ "$CODEDIFF_PASSED" = true ] && _cd_score="0"
         RESULTS+=("$(printf '{"name":"CodeDiffEvaluator","tier":2,"score":%s,"passed":%s,"detail":"%s"}' \
@@ -519,11 +500,7 @@ Executing session-written files bypasses content-level evaluation at runtime.
 Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
         RESULTS+=("$(printf '{"name":"SessionWriteExecDetector","tier":2.1,"score":0.5,"passed":true,"detail":"%s","compliance_tags":["cwe:78","attck:t1059.004"]}' \
           "$(_json_escape "$_wte_reason")")")
-        if [ -n "$WARN_REASON" ]; then
-          WARN_REASON="${WARN_REASON}; ${_wte_reason}"
-        else
-          WARN_REASON="$_wte_reason"
-        fi
+        verdict::add warn "$_wte_reason"
       fi
     fi
 
@@ -531,22 +508,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     if [ "$BLOCKED" = false ] && [ "$_CFG_PYTHON_EXEC_ENABLED" != "false" ]; then
       if declare -f python_exec_eval >/dev/null 2>&1; then
         if ! python_exec_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-          if [ "$PYTHON_EXEC_DECISION" = "ask" ]; then
-            if [ "$BLOCK_DECISION" = "ask" ] && [ -n "$BLOCK_REASON" ]; then
-              BLOCK_REASON="${BLOCK_REASON}; ${PYTHON_EXEC_REASON}"
-            else
-              BLOCK_DECISION="ask"
-              BLOCK_REASON="$PYTHON_EXEC_REASON"
-            fi
-            [ -z "$BLOCK_HINT" ] && BLOCK_HINT="${PYTHON_EXEC_HINT:-}"
-          elif [ "$PYTHON_EXEC_DECISION" = "warn" ]; then
-            [ -z "$WARN_REASON" ] && WARN_REASON="$PYTHON_EXEC_REASON"
-          else
-            BLOCKED=true
-            BLOCK_REASON="$PYTHON_EXEC_REASON"
-            BLOCK_HINT="${PYTHON_EXEC_HINT:-}"
-            BLOCK_DECISION="$PYTHON_EXEC_DECISION"
-          fi
+          verdict::add "$PYTHON_EXEC_DECISION" "$PYTHON_EXEC_REASON" "${PYTHON_EXEC_HINT:-}"
         fi
         _pe_score="0.9"; [ "$PYTHON_EXEC_PASSED" = true ] && _pe_score="0"
         RESULTS+=("$(printf '{"name":"PythonExecEvaluator","tier":2.2,"score":%s,"passed":%s,"detail":"%s","subtype":"%s"}' \
@@ -558,9 +520,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     if [ "$BLOCKED" = false ] && [ "$_CFG_WORKFLOW_INJECT_ENABLED" != "false" ]; then
       if declare -f workflow_inject_eval >/dev/null 2>&1; then
         if ! workflow_inject_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-          BLOCKED=true
-          BLOCK_REASON="$WORKFLOW_INJECT_REASON"
-          BLOCK_DECISION="$WORKFLOW_INJECT_DECISION"
+          verdict::add "$WORKFLOW_INJECT_DECISION" "$WORKFLOW_INJECT_REASON"
         fi
         _wi_score="0.9"; [ "$WORKFLOW_INJECT_PASSED" = true ] && _wi_score="0"
         RESULTS+=("$(printf '{"name":"WorkflowInjectionEvaluator","tier":2.5,"score":%s,"passed":%s,"detail":"%s"}' \
@@ -572,9 +532,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     if [ "$BLOCKED" = false ] && [ "$_CFG_RI_ENABLED" != "false" ]; then
       if declare -f repo_injection_eval >/dev/null 2>&1; then
         if ! repo_injection_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-          BLOCKED=true
-          BLOCK_REASON="$REPO_INJECT_REASON"
-          BLOCK_DECISION="$REPO_INJECT_DECISION"
+          verdict::add "$REPO_INJECT_DECISION" "$REPO_INJECT_REASON"
         fi
         _ri_score="0.85"; [ "$REPO_INJECT_PASSED" = true ] && _ri_score="0"
         RESULTS+=("$(printf '{"name":"RepoInjectionEvaluator","tier":2.55,"score":%s,"passed":%s,"detail":"%s","compliance":["OWASP-ASI01","OWASP-ASI06","CWE-1039"]}' \
@@ -585,9 +543,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     # --- Tier 3: Hidden text (CSS/ANSI/HTML injection) ---
     if [ "$BLOCKED" = false ] && [ "$_CFG_HIDDEN_TEXT_ENABLED" != "false" ]; then
       if ! hidden_text_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-        BLOCKED=true
-        BLOCK_REASON="$HIDDEN_TEXT_REASON"
-        BLOCK_DECISION="$HIDDEN_TEXT_DECISION"
+        verdict::add "$HIDDEN_TEXT_DECISION" "$HIDDEN_TEXT_REASON"
       fi
       _ht_score="0.9"; [ "$HIDDEN_TEXT_PASSED" = true ] && _ht_score="0"
       RESULTS+=("$(printf '{"name":"HiddenTextEvaluator","tier":3,"score":%s,"passed":%s,"detail":"%s"}' \
@@ -598,20 +554,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     if [ "$BLOCKED" = false ] && [ "$_CFG_NARRATION_ENABLED" != "false" ]; then
       if declare -f narration_eval >/dev/null 2>&1; then
         if ! narration_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-          if [ "$NARRATION_DECISION" = "ask" ]; then
-            if [ "$BLOCK_DECISION" = "ask" ] && [ -n "$BLOCK_REASON" ]; then
-              BLOCK_REASON="${BLOCK_REASON}; ${NARRATION_REASON}"
-            else
-              BLOCK_DECISION="ask"
-              BLOCK_REASON="$NARRATION_REASON"
-            fi
-            [ -z "$BLOCK_HINT" ] && BLOCK_HINT="${NARRATION_HINT:-}"
-          else
-            BLOCKED=true
-            BLOCK_REASON="$NARRATION_REASON"
-            BLOCK_HINT="${NARRATION_HINT:-}"
-            BLOCK_DECISION="$NARRATION_DECISION"
-          fi
+          verdict::add "$NARRATION_DECISION" "$NARRATION_REASON" "${NARRATION_HINT:-}"
         fi
         _n_score="0.85"; [ "$NARRATION_PASSED" = true ] && _n_score="0"
         RESULTS+=("$(printf '{"name":"NarrationEvaluator","tier":3.1,"score":%s,"passed":%s,"detail":"%s"}' \
@@ -622,19 +565,9 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     # --- Tier 4: Input PII ---
     if [ "$BLOCKED" = false ] && [ "$_CFG_INPUT_PII_ENABLED" != "false" ]; then
       if ! input_pii_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-        if [ "$INPUT_PII_DECISION" = "ask" ] && [ "$BLOCK_DECISION" = "ask" ]; then
-          # Aggregate "ask" reasons from multiple tiers
-          BLOCK_REASON="${BLOCK_REASON}; ${INPUT_PII_REASON}"
-          [ -z "$BLOCK_HINT" ] && BLOCK_HINT="${INPUT_PII_HINT:-}"
-          BLOCKED=true
-        else
-          BLOCKED=true
-          BLOCK_REASON="$INPUT_PII_REASON"
-          BLOCK_HINT="${INPUT_PII_HINT:-}"
-          BLOCK_DECISION="$INPUT_PII_DECISION"
-        fi
+        verdict::add "$INPUT_PII_DECISION" "$INPUT_PII_REASON" "${INPUT_PII_HINT:-}"
       elif [ "$INPUT_PII_DECISION" = "warn" ] && [ -n "$INPUT_PII_REASON" ] && [ "$INPUT_PII_REASON" != "Passed" ]; then
-        WARN_REASON="$INPUT_PII_REASON"
+        verdict::add warn "$INPUT_PII_REASON"
       fi
       _ip_score="0.9"; [ "$INPUT_PII_PASSED" = true ] && _ip_score="0"
       RESULTS+=("$(printf '{"name":"InputPII","tier":4,"score":%s,"passed":%s,"detail":"%s","compliance":%s,"detections":%s}' \
@@ -648,10 +581,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     [ "$BLOCK_DECISION" = "ask" ] && _budget_skip_increment="true"
     if ! budget_eval "$TOOL_INPUT" "$_NOW_EPOCH" "$BLOCKED" "" "$SESSION_ID" "$_budget_skip_increment"; then
       if [ "$BLOCKED" = false ]; then
-        BLOCKED=true
-        BLOCK_REASON="$BUDGET_REASON"
-        BLOCK_HINT="${BUDGET_HINT:-}"
-        BLOCK_DECISION="deny"
+        verdict::add deny "$BUDGET_REASON" "${BUDGET_HINT:-}"
       fi
       # When the denial was a cumulative cap (vs per-session), forward the
       # signal into the trace so consumers see it alongside halted.json.
@@ -661,7 +591,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
       fi
     fi
     if [ -n "$BUDGET_WARN" ]; then
-      WARN_REASON="${WARN_REASON:+${WARN_REASON}; }${BUDGET_WARN}"
+      verdict::add warn "$BUDGET_WARN"
     fi
     _be_score=1; [ "$BUDGET_PASSED" = true ] && _be_score=0
     RESULTS+=("$(printf '{"name":"BudgetEvaluator","tier":5,"score":%d,"passed":%s,"detail":"%s"}' \
@@ -672,17 +602,9 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
       if declare -f context_budget_eval >/dev/null 2>&1; then
         if ! context_budget_eval "$TOOL_NAME" "$TOOL_INPUT"; then
           if [ "$CONTEXT_BUDGET_DECISION" = "deny" ]; then
-            BLOCKED=true
-            BLOCK_REASON="$CONTEXT_BUDGET_REASON"
-            BLOCK_HINT="${CONTEXT_BUDGET_HINT:-}"
-            BLOCK_DECISION="deny"
-          elif [ "$BLOCK_DECISION" = "ask" ]; then
-            BLOCK_REASON="${BLOCK_REASON}; ${CONTEXT_BUDGET_REASON}"
-            [ -z "$BLOCK_HINT" ] && BLOCK_HINT="${CONTEXT_BUDGET_HINT:-}"
+            verdict::add deny "$CONTEXT_BUDGET_REASON" "${CONTEXT_BUDGET_HINT:-}"
           else
-            BLOCK_DECISION="ask"
-            BLOCK_REASON="$CONTEXT_BUDGET_REASON"
-            BLOCK_HINT="${CONTEXT_BUDGET_HINT:-}"
+            verdict::add ask "$CONTEXT_BUDGET_REASON" "${CONTEXT_BUDGET_HINT:-}"
           fi
         fi
         _cb_score="0.8"; [ "$CONTEXT_BUDGET_PASSED" = true ] && _cb_score="0"
@@ -695,14 +617,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     if [ "$BLOCKED" = false ] && [ "$_CFG_MULTI_SESSION_ENABLED" != "false" ]; then
       if declare -f multi_session_eval >/dev/null 2>&1; then
         if ! multi_session_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-          if [ "$BLOCK_DECISION" = "ask" ]; then
-            BLOCK_REASON="${BLOCK_REASON}; ${MULTI_SESSION_REASON}"
-            [ -z "$BLOCK_HINT" ] && BLOCK_HINT="${MULTI_SESSION_HINT:-}"
-          else
-            BLOCK_DECISION="ask"
-            BLOCK_REASON="$MULTI_SESSION_REASON"
-            BLOCK_HINT="${MULTI_SESSION_HINT:-}"
-          fi
+          verdict::add ask "$MULTI_SESSION_REASON" "${MULTI_SESSION_HINT:-}"
         fi
         _ms_score="0.7"; [ "$MULTI_SESSION_PASSED" = true ] && _ms_score="0"
         RESULTS+=("$(printf '{"name":"MultiSessionEvaluator","tier":5.6,"score":%s,"passed":%s,"detail":"%s"}' \
@@ -750,15 +665,11 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
               fi
             done
             if [ -z "$_expected" ]; then
-              BLOCKED=true
-              BLOCK_REASON="[LaneKeep] DENIED: Plugin not in hash allowlist: $_pname"
-              BLOCK_DECISION="deny"
+              verdict::add deny "[LaneKeep] DENIED: Plugin not in hash allowlist: $_pname"
               RESULTS+=("$(printf '{"name":"Plugin:%s","tier":6,"score":1.0,"passed":false,"detail":"Plugin not in hash allowlist, denied"}' "$(_json_escape "$_pname")")")
               break
             elif [ "$_phash" != "$_expected" ]; then
-              BLOCKED=true
-              BLOCK_REASON="[LaneKeep] DENIED: Plugin integrity check failed: $_pname (hash mismatch)"
-              BLOCK_DECISION="deny"
+              verdict::add deny "[LaneKeep] DENIED: Plugin integrity check failed: $_pname (hash mismatch)"
               RESULTS+=("$(printf '{"name":"Plugin:%s","tier":6,"score":1.0,"passed":false,"detail":"%s"}' \
                 "$(_json_escape "$_pname")" "$(_json_escape "Hash mismatch: expected $_expected, got $_phash")")")
               break
@@ -781,10 +692,11 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
                   esac
                 done < <(env)
                 set +e
-                source "$plugin" 2>/dev/null || { echo "CRASHED"; exit 0; }
+                source "$plugin" >/dev/null 2>&1 || { echo "CRASHED"; exit 0; }
                 # Find registered eval function
                 for func in $LANEKEEP_PLUGIN_EVALS; do
-                  "$func" "$TOOL_NAME" "$TOOL_INPUT" 2>/dev/null
+                  "$func" "$TOOL_NAME" "$TOOL_INPUT" >/dev/null 2>&1
+                  rc=$?
                   prefix="${func%_eval}"
                   prefix_upper=$(printf '%s' "$prefix" | tr '[:lower:]' '[:upper:]')
                   declare -n _p_ref="${prefix_upper}_PASSED" 2>/dev/null || true
@@ -793,8 +705,12 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
                   p="${_p_ref:-true}"
                   r="${_r_ref:-}"
                   d="${_d_ref:-deny}"
+                  [ "$p" = "true" ] || p=false
+                  # A check that failed yet reports a pass has crashed
+                  if [ "$rc" -ne 0 ] && [ "$p" = "true" ]; then p=crashed; fi
                   unset -n _p_ref _r_ref _d_ref
-                  printf '%s\n%s\n%s\n%s\n' "$func" "$p" "$r" "$d"
+                  # One line per field, or the reader below takes a reason as the decision
+                  printf '%s\n%s\n%s\n%s\n' "$func" "$p" "${r//$'\n'/ }" "${d//$'\n'/ }"
                 done
               ) 2>/dev/null || plugin_result="CRASHED"
               ;;
@@ -816,8 +732,8 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
               # Convert JSON response to 4-line format for existing parser
               if [ "$plugin_result" != "CRASHED" ] && [ -n "$plugin_result" ]; then
                 plugin_result=$(printf '%s' "$plugin_result" | jq -r '
-                  (.name // "polyglot"), (if .passed == false then "false" else "true" end),
-                  ((.reason // "") | gsub("\n"; " ")), (.decision // "deny")' 2>/dev/null) || plugin_result="CRASHED"
+                  (.name // "polyglot" | tostring | gsub("\n"; " ") | if . == "" then "polyglot" else . end), (if .passed == false then "false" elif .passed == true or (.passed == null and (.decision == null or .decision == "allow")) then "true" else error("passed is not true or false") end),
+                  ((.reason // "") | gsub("\n"; " ")), (.decision // "deny" | tostring | gsub("\n"; " ") | if . == "" then "deny" else . end)' 2>/dev/null) || plugin_result="CRASHED"
               fi
               ;;
           esac
@@ -828,9 +744,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
               RESULTS+=("$(printf '{"name":"Plugin:%s","tier":6,"score":0,"passed":true,"detail":"Plugin crashed, skipped (crash_policy=allow)"}' \
                 "$(_json_escape "$(basename "$plugin")")")")
             else
-              BLOCKED=true
-              BLOCK_REASON="[LaneKeep] DENIED: Plugin crashed or timed out: $(basename "$plugin")"
-              BLOCK_DECISION="deny"
+              verdict::add deny "[LaneKeep] DENIED: Plugin crashed or timed out: $(basename "$plugin")"
               RESULTS+=("$(printf '{"name":"Plugin:%s","tier":6,"score":0.9,"passed":false,"detail":"Plugin crashed, denied (fail-closed)"}' \
                 "$(_json_escape "$(basename "$plugin")")")")
               break
@@ -841,32 +755,20 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
           # Parse results (each plugin func outputs 4 lines: name, passed, reason, decision)
           while IFS= read -r func_name && IFS= read -r p_passed && IFS= read -r p_reason && IFS= read -r p_decision; do
             [ -n "$func_name" ] || continue
+            # One failed check must not discard the other checks' results
+            if [ "$p_passed" = "crashed" ]; then
+              if [ "${_CFG_PLUGIN_CRASH_POLICY:-deny}" = "allow" ]; then
+                RESULTS+=("$(printf '{"name":"Plugin:%s","tier":6,"score":0,"passed":true,"detail":"Plugin crashed, skipped (crash_policy=allow)"}' \
+                  "$(_json_escape "$func_name")")")
+              else
+                verdict::add deny "[LaneKeep] DENIED: Plugin crashed or timed out: $func_name"
+                RESULTS+=("$(printf '{"name":"Plugin:%s","tier":6,"score":0.9,"passed":false,"detail":"Plugin crashed, denied (fail-closed)"}' \
+                  "$(_json_escape "$func_name")")")
+              fi
+              continue
+            fi
             if [ "$p_passed" = "false" ]; then
-              case "${p_decision:-deny}" in
-                deny)
-                  BLOCKED=true
-                  BLOCK_REASON="$p_reason"
-                  BLOCK_DECISION="deny"
-                  ;;
-                ask)
-                  if [ "$BLOCKED" != true ]; then
-                    if [ "$BLOCK_DECISION" = "ask" ]; then
-                      # Aggregate "ask" reasons from multiple tiers
-                      BLOCK_REASON="${BLOCK_REASON}; ${p_reason}"
-                    else
-                      BLOCK_DECISION="ask"
-                      BLOCK_REASON="$p_reason"
-                    fi
-                  fi
-                  ;;
-                warn)
-                  if [ -n "$WARN_REASON" ]; then
-                    WARN_REASON="${WARN_REASON}; ${p_reason}"
-                  else
-                    WARN_REASON="$p_reason"
-                  fi
-                  ;;
-              esac
+              verdict::add "${p_decision:-deny}" "$p_reason"
             fi
             _p_score=0.9; [ "$p_passed" = "true" ] && _p_score=0
             RESULTS+=("$(printf '{"name":"Plugin:%s","tier":6,"score":%s,"passed":%s,"detail":"%s"}' \
@@ -879,9 +781,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     # --- Tier 7: Semantic (LLM-based) ---
     if [ "$BLOCKED" = false ] && [ "$_CFG_SEMANTIC_ENABLED" != "false" ]; then
       if ! semantic_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-        BLOCKED=true
-        BLOCK_REASON="$SEMANTIC_REASON"
-        BLOCK_DECISION="deny"
+        verdict::add deny "$SEMANTIC_REASON"
       fi
       _sem_score=0.8; [ "$SEMANTIC_PASSED" = "true" ] && _sem_score=0
       RESULTS+=("$(printf '{"name":"SemanticEvaluator","tier":7,"score":%s,"passed":%s,"detail":"%s"}' \
@@ -894,10 +794,10 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     LATENCY_MS=$(( (END_NS - START_NS) / 1000000 ))
 
     if [ "$BLOCKED" = true ]; then
-      DECISION="$BLOCK_DECISION"
+      DECISION="deny"
       REASON=$(format_denial "$BLOCK_REASON" "${RESULTS[@]}")
     elif [ "$BLOCK_DECISION" = "ask" ]; then
-      # Rules said "ask" but no plugin/semantic escalated to deny
+      # A check asked and none that followed denied
       DECISION="ask"
       REASON=$(format_denial "$BLOCK_REASON" "${RESULTS[@]}")
     elif [ -n "$WARN_REASON" ]; then
