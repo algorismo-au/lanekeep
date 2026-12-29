@@ -79,15 +79,15 @@ cost_line::_read_state() {
   local state_file="$1"
   [ -f "$state_file" ] || return 1
   jq -r '
-    "model=" + (.model // "" | @sh),
+    "model=" + (.model // "" | tostring | @sh),
     "itoks=" + (.input_tokens // 0 | tostring | @sh),
     "peak=" + (.peak_input_tokens // .input_tokens // 0 | tostring | @sh),
     "otoks=" + (.output_tokens // 0 | tostring | @sh),
     "cctoks=" + (.cache_creation_input_tokens // 0 | tostring | @sh),
     "crtoks=" + (.cache_read_input_tokens // 0 | tostring | @sh),
     "start_epoch=" + (.start_epoch // 0 | tostring | @sh),
-    "session_id=" + (.session_id // "" | @sh),
-    "task_id=" + (.task_id // "" | @sh)
+    "session_id=" + (.session_id // "" | tostring | @sh),
+    "task_id=" + (.task_id // "" | tostring | @sh)
   ' "$state_file" 2>/dev/null
 }
 
@@ -156,8 +156,8 @@ cost_line::_ingest_summary() {
     "sum_cost=" + (.cost // 0 | tostring | @sh),
     "sum_savings=" + (.cache_savings // 0 | tostring | @sh),
     "sum_dur=" + (.duration_seconds // 0 | tostring | @sh),
-    "sum_model=" + (.model // "" | @sh),
-    "sum_task=" + (.task_id // "" | @sh),
+    "sum_model=" + (.model // "" | tostring | @sh),
+    "sum_task=" + (.task_id // "" | tostring | @sh),
     "sum_unpriced=" + (.cost_unknown == true | tostring)
   ' "$f" 2>/dev/null)" || return 1
 

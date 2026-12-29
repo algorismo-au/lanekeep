@@ -108,14 +108,14 @@ codediff_eval() {
     "_CD_DENY_PATTERNS=" + ([.deny_patterns[]?] | join("\n") | @sh),
     "_CD_ASK_PATTERNS=" + ([.ask_patterns[]?] | join("\n") | @sh),
     "_CD_HIDDEN_CHARS_PATTERNS=" + ([.hidden_chars.patterns[]?] | join("\n") | @sh),
-    "_CD_HIDDEN_CHARS_ENABLED=" + (if .hidden_chars.enabled == false then "false" else "true" end | @sh),
+    "_CD_HIDDEN_CHARS_ENABLED=" + (if .hidden_chars.enabled == false then "false" else "true" end | tostring | @sh),
     "_CD_DESTRUCTIVE_REGEX=" + ([.destructive_regex[]?] | join("\n") | @sh),
     "_CD_DANGEROUS_GIT_REGEX=" + ([.dangerous_git_regex[]?] | join("\n") | @sh),
     "_CD_HOMOGLYPH_PATTERNS=" + ([.homoglyphs.patterns[]?] | join("\n") | @sh),
-    "_CD_HOMOGLYPH_ENABLED=" + (if .homoglyphs.enabled == false then "false" else "true" end | @sh),
+    "_CD_HOMOGLYPH_ENABLED=" + (if .homoglyphs.enabled == false then "false" else "true" end | tostring | @sh),
     "_CD_ENCODING_PATTERNS=" + ([.encoding_detection.patterns[]?] | join("\n") | @sh),
-    "_CD_ENCODING_ENABLED=" + (if .encoding_detection.enabled == false then "false" else "true" end | @sh),
-    "_CD_ENCODING_REASON=" + ((.encoding_detection.reason // "Encoded content detected — may hide payload; verify this is intentional") | @sh)
+    "_CD_ENCODING_ENABLED=" + (if .encoding_detection.enabled == false then "false" else "true" end | tostring | @sh),
+    "_CD_ENCODING_REASON=" + ((.encoding_detection.reason // "Encoded content detected — may hide payload; verify this is intentional") | tostring | @sh)
   ')" || true
 
   local input_str

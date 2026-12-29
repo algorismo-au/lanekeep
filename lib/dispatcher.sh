@@ -15,10 +15,10 @@ format_denial() {
     # Extract all fields in a single jq call (4→1 subprocess per result)
     local name tier passed detail
     eval "$(printf '%s' "$r" | jq -r '
-      "name=" + (.name | @sh),
+      "name=" + (.name | tostring | @sh),
       "tier=" + (.tier | tostring | @sh),
       "passed=" + (.passed | tostring | @sh),
-      "detail=" + (.detail | @sh)' 2>/dev/null)"
+      "detail=" + (.detail | tostring | @sh)' 2>/dev/null)"
     if [ "$passed" = "true" ]; then
       summary="${summary}"$'\n'"  [PASS] ${name} (Tier ${tier})"
     else

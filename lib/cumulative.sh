@@ -135,9 +135,9 @@ cumulative_init() {
     "prev_cache_creation=" + (.cache_creation_input_tokens // 0 | tostring | @sh),
     "prev_cache_read=" + (.cache_read_input_tokens // 0 | tostring | @sh),
     "prev_start=" + (.start_epoch // 0 | tostring | @sh),
-    "prev_model=" + (.model // "" | @sh),
-    "prev_session_id=" + (.session_id // "" | @sh),
-    "prev_task_id=" + (.task_id // "" | @sh)
+    "prev_model=" + (.model // "" | tostring | @sh),
+    "prev_session_id=" + (.session_id // "" | tostring | @sh),
+    "prev_task_id=" + (.task_id // "" | tostring | @sh)
   ' "$state" 2>/dev/null)" || true
   [[ "$prev_actions" =~ ^[0-9]+$ ]] || prev_actions=0
   [[ "$prev_events" =~ ^[0-9]+$ ]] || prev_events=0

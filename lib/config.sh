@@ -125,8 +125,8 @@ load_config() {
   local _user_budget_override="{}" _user_evaluators_override="{}"
   if [ -f "$LANEKEEP_CONFIG_FILE" ]; then
     eval "$(jq -r '
-      "_user_budget_override=" + (if has("budget") then .budget | tojson else "{}" end | @sh),
-      "_user_evaluators_override=" + (if has("evaluators") then .evaluators | tojson else "{}" end | @sh)
+      "_user_budget_override=" + (if has("budget") then .budget | tojson else "{}" end | tostring | @sh),
+      "_user_evaluators_override=" + (if has("evaluators") then .evaluators | tojson else "{}" end | tostring | @sh)
     ' "$LANEKEEP_CONFIG_FILE" 2>/dev/null)" || true
   fi
 
