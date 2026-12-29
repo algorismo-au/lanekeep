@@ -818,7 +818,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
               if [ "$plugin_result" != "CRASHED" ] && [ -n "$plugin_result" ]; then
                 plugin_result=$(printf '%s' "$plugin_result" | jq -r '
                   (.name // "polyglot"), (if .passed == false then "false" else "true" end),
-                  ((.reason // "") | gsub("\n"; " ")), (.decision // "deny")' 2>/dev/null) || plugin_result="CRASHED"
+                  ((.reason // "") | gsub("\n"; " ")), (.decision // "deny" | tostring)' 2>/dev/null) || plugin_result="CRASHED"
               fi
               ;;
           esac
@@ -867,6 +867,12 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
                     WARN_REASON="$p_reason"
                   fi
                   ;;
+                allow) ;;
+                *)
+                  BLOCKED=true
+                  BLOCK_REASON="$p_reason"
+                  BLOCK_DECISION="$p_decision"
+                  ;;
               esac
             fi
             _p_score=0.9; [ "$p_passed" = "true" ] && _p_score=0
@@ -895,6 +901,14 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     LATENCY_MS=$(( (END_NS - START_NS) / 1000000 ))
 
     if [ "$BLOCKED" = true ]; then
+      # Evaluator settings and plugins supply this word. One we don't know denies.
+      case "$BLOCK_DECISION" in
+        allow|warn|ask|deny) ;;
+        *)
+          BLOCK_REASON="${BLOCK_REASON}\nUnrecognized decision '${BLOCK_DECISION}', so the call is denied"
+          BLOCK_DECISION="deny"
+          ;;
+      esac
       DECISION="$BLOCK_DECISION"
       REASON=$(format_denial "$BLOCK_REASON" "${RESULTS[@]}")
     elif [ "$BLOCK_DECISION" = "ask" ]; then

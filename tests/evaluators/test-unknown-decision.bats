@@ -1,0 +1,114 @@
+#!/usr/bin/env bats
+# A decision setting holding a word LaneKeep does not know must deny,
+# as the rule engine already does.
+
+setup() {
+  LANEKEEP_DIR="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  export LANEKEEP_DIR
+  TEST_TMP="$(mktemp -d)"
+  mkdir -p "$TEST_TMP/.lanekeep/traces"
+  export PROJECT_DIR="$TEST_TMP" LANEKEEP_CONFIG_FILE="$TEST_TMP/lanekeep.json"
+  export LANEKEEP_STATE_FILE="$TEST_TMP/.lanekeep/state.json"
+  export LANEKEEP_TASKSPEC_FILE="$TEST_TMP/.lanekeep/taskspec.json"
+  export LANEKEEP_TRACE_FILE="$TEST_TMP/.lanekeep/traces/t.jsonl" LANEKEEP_SESSION_ID=t
+  export LANEKEEP_CUMULATIVE_FILE="$TEST_TMP/.lanekeep/cumulative.json"
+  unset LANEKEEP_TASK_ID ANTHROPIC_API_KEY
+  HANDLER="$LANEKEEP_DIR/bin/lanekeep-handler"
+}
+
+teardown() {
+  rm -rf "$TEST_TMP"
+}
+
+# Args: jq filter applied to the default config
+_config() {
+  jq "$1" "$LANEKEEP_DIR/defaults/lanekeep.json" > "$LANEKEEP_CONFIG_FILE"
+}
+
+# Args: command
+_hook() {
+  jq -nc --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c}, session_id: "s1"}' \
+    | "$HANDLER" 2>/dev/null
+}
+
+# Args: command expected_decision
+_expect() {
+  run _hook "$1"
+  [ "$(printf '%s' "$output" | jq -r .decision)" = "$2" ]
+}
+
+_hidden_text() {
+  _config ".evaluators.hidden_text.ansi = {enabled: true, decision: $1, patterns: [\"probe-hidden\"]}"
+}
+
+@test "unknown decision: a misspelled evaluator decision denies" {
+  _hidden_text '"denny"'
+  _expect "echo probe-hidden" deny
+  [[ "$output" == *"Unrecognized decision 'denny'"* ]]
+}
+
+@test "unknown decision: an empty evaluator decision denies" {
+  _hidden_text '""'
+  _expect "echo probe-hidden" deny
+}
+
+@test "unknown decision: known evaluator decisions are unchanged" {
+  local d
+  for d in deny ask warn allow; do
+    _hidden_text "\"$d\""
+    _expect "echo probe-hidden" "$d"
+  done
+}
+
+@test "unknown decision: a misspelled PII setting denies" {
+  _config '.evaluators.input_pii.on_detect = "denny"'
+  _expect "echo 123-45-6789" deny
+}
+
+@test "unknown decision: the PII setting 'allow' still asks" {
+  _config '.evaluators.input_pii.on_detect = "allow"'
+  _expect "echo 123-45-6789" ask
+}
+
+@test "unknown decision: a misspelled context budget decision denies" {
+  _config '.budget.action_count_warn = 1 | .evaluators.context_budget.enabled = true | .evaluators.context_budget.decision = "denny"'
+  _hook ls > /dev/null
+  _expect ls deny
+}
+
+@test "unknown decision: a misspelled semantic error setting denies" {
+  _config '.evaluators.semantic = {enabled: true, on_error: "alow"}'
+  _expect ls deny
+}
+
+@test "unknown decision: the semantic error setting 'allow' still allows" {
+  _config '.evaluators.semantic = {enabled: true, on_error: "allow"}'
+  _expect ls allow
+}
+
+# Args: the plugin's decision as JSON. Runs a copy of LaneKeep holding one plugin.
+_plugin() {
+  mkdir -p "$TEST_TMP/lk/plugins.d"
+  cp -r "$LANEKEEP_DIR/bin" "$LANEKEEP_DIR/lib" "$LANEKEEP_DIR/defaults" "$TEST_TMP/lk/"
+  printf '#!/usr/bin/env bash\ncat >/dev/null\necho %q\n' \
+    "{\"passed\":false,\"reason\":\"probe\",\"decision\":$1}" > "$TEST_TMP/lk/plugins.d/probe.plugin"
+  chmod +x "$TEST_TMP/lk/plugins.d/probe.plugin"
+  _config '.'
+  export LANEKEEP_DIR="$TEST_TMP/lk"
+  HANDLER="$TEST_TMP/lk/bin/lanekeep-handler"
+}
+
+@test "unknown decision: a misspelled plugin decision denies" {
+  _plugin '"denny"'
+  _expect ls deny
+}
+
+@test "unknown decision: a list as a plugin decision denies" {
+  _plugin '["deny"]'
+  _expect ls deny
+}
+
+@test "unknown decision: a plugin warning still warns" {
+  _plugin '"warn"'
+  _expect ls warn
+}

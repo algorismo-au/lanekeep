@@ -65,6 +65,10 @@ context_budget_eval() {
   fi
   # Decision default (shared between token + action-count paths)
   decision="${decision:-ask}"
+  case "$decision" in
+    allow|warn|ask|deny) ;;
+    *) decision="deny" ;;
+  esac
 
   # ── Action-count signal (opt-in via .budget.action_count_warn / _hard) ──
   # Orthogonal to token utilization: catches long sessions full of cheap

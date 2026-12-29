@@ -90,6 +90,8 @@ semantic_eval() {
     "timeout_s=" + (.evaluators.semantic.timeout // $d.timeout // 10 | tostring | @sh),
     "on_error=" + (.evaluators.semantic.on_error // $d.on_error // "deny" | dec | @sh)
   ' "$config")"
+  # Only "allow" lets a call through when the check fails
+  [ "$on_error" = "allow" ] || on_error="deny"
 
   # Validate api_key_env against allowlist (VULN-04/05: prevent env var exfiltration)
   local _allowed_api_key_envs="ANTHROPIC_API_KEY OPENAI_API_KEY"

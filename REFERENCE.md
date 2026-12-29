@@ -723,6 +723,12 @@ belong to the orchestrator, not to lanekeep.
 
 ## Settings Reference
 
+Evaluator `decision` settings and `input_pii.on_detect` take `allow`, `warn`,
+`ask` or `deny`, in lower case. Any other word denies the call.
+`semantic.on_error` allows a call only when set to `"allow"`.
+`result_transform.on_detect` masks output instead, and an unknown word there
+redacts.
+
 ### Notifications
 
 | Key | Type | Default | Description |
