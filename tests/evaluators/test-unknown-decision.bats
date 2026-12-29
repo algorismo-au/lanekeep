@@ -203,3 +203,25 @@ _plugin_output() {
   sed -i 's/^probe_eval() {$/unused() {/' "$TEST_TMP/lk/plugins.d/probe.plugin.sh"
   _expect ls deny
 }
+
+# Args: crash_policy. A bash plugin with one check that denies and one that fails.
+_two_checks() {
+  _bash_plugin deny
+  cat >> "$TEST_TMP/lk/plugins.d/probe.plugin.sh" <<'PLUGIN'
+broken_eval() { return 2; }
+LANEKEEP_PLUGIN_EVALS="$LANEKEEP_PLUGIN_EVALS broken_eval"
+PLUGIN
+  _config ".plugins.crash_policy = \"$1\""
+}
+
+@test "unknown decision: a crashed check does not drop another check's denial" {
+  _two_checks allow
+  _expect ls deny
+  [[ "$output" == *"first line second line"* ]]
+}
+
+@test "unknown decision: a crashed check follows crash_policy deny" {
+  _two_checks deny
+  _expect ls deny
+  [[ "$output" == *"Plugin crashed"* ]]
+}

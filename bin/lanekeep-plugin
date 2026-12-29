@@ -175,7 +175,7 @@ cmd_test() {
         d="${_d_ref:-deny}"
         [ "$p" = "true" ] || p=false
         # A check that failed yet reports a pass has crashed
-        if [ "$rc" -ne 0 ] && [ "$p" = "true" ]; then exit 1; fi
+        if [ "$rc" -ne 0 ] && [ "$p" = "true" ]; then p=crashed; fi
         unset -n _p_ref _r_ref _d_ref
         printf '%s\n%s\n%s\n%s\n' "$func" "$p" "$r" "$d"
       done
@@ -189,7 +189,10 @@ cmd_test() {
 
     while IFS= read -r func_name && IFS= read -r p_passed && IFS= read -r p_reason && IFS= read -r p_decision; do
       [ -n "$func_name" ] || continue
-      if [ "$p_passed" = "false" ]; then
+      if [ "$p_passed" = "crashed" ]; then
+        printf '  CRASH  %s\n' "$func_name"
+        crash=$((crash + 1))
+      elif [ "$p_passed" = "false" ]; then
         case "${p_decision:-deny}" in
           deny) printf '  DENY   %s — %s\n' "$func_name" "$p_reason"; deny=$((deny + 1)) ;;
           ask)  printf '  ASK    %s — %s\n' "$func_name" "$p_reason"; ask=$((ask + 1)) ;;
