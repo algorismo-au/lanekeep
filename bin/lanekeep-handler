@@ -696,6 +696,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
                 # Find registered eval function
                 for func in $LANEKEEP_PLUGIN_EVALS; do
                   "$func" "$TOOL_NAME" "$TOOL_INPUT" >/dev/null 2>&1
+                  rc=$?
                   prefix="${func%_eval}"
                   prefix_upper=$(printf '%s' "$prefix" | tr '[:lower:]' '[:upper:]')
                   declare -n _p_ref="${prefix_upper}_PASSED" 2>/dev/null || true
@@ -705,6 +706,8 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
                   r="${_r_ref:-}"
                   d="${_d_ref:-deny}"
                   [ "$p" = "true" ] || p=false
+                  # A check that failed yet reports a pass has crashed
+                  if [ "$rc" -ne 0 ] && [ "$p" = "true" ]; then exit 1; fi
                   unset -n _p_ref _r_ref _d_ref
                   # One line per field, or the reader below takes a reason as the decision
                   printf '%s\n%s\n%s\n%s\n' "$func" "$p" "${r//$'\n'/ }" "${d//$'\n'/ }"
@@ -729,7 +732,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
               # Convert JSON response to 4-line format for existing parser
               if [ "$plugin_result" != "CRASHED" ] && [ -n "$plugin_result" ]; then
                 plugin_result=$(printf '%s' "$plugin_result" | jq -r '
-                  (.name // "polyglot" | tostring | gsub("\n"; " ") | if . == "" then "polyglot" else . end), (if .passed == false then "false" elif .passed == true or .passed == null then "true" else error("passed is not true or false") end),
+                  (.name // "polyglot" | tostring | gsub("\n"; " ") | if . == "" then "polyglot" else . end), (if .passed == false then "false" elif .passed == true or (.passed == null and (.decision == null or .decision == "allow")) then "true" else error("passed is not true or false") end),
                   ((.reason // "") | gsub("\n"; " ")), (.decision // "deny" | tostring | gsub("\n"; " ") | if . == "" then "deny" else . end)' 2>/dev/null) || plugin_result="CRASHED"
               fi
               ;;

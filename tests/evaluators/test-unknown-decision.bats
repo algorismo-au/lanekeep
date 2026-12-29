@@ -181,3 +181,25 @@ _plugin_output() {
   sed -i 's/PROBE_PASSED=false/PROBE_PASSED=no/' "$TEST_TMP/lk/plugins.d/probe.plugin.sh"
   _expect ls deny
 }
+
+@test "unknown decision: a plugin with a denial but no 'passed' denies" {
+  _plugin_output '{"reason":"probe","decision":"deny"}'
+  _expect ls deny
+}
+
+@test "unknown decision: a plugin reporting nothing to say is allowed" {
+  _plugin_output '{}'
+  _expect ls allow
+}
+
+@test "unknown decision: a bash plugin that fails without setting 'passed' denies" {
+  _bash_plugin deny
+  sed -i 's/PROBE_PASSED=false/return 2/; s/^PROBE_PASSED=true$//' "$TEST_TMP/lk/plugins.d/probe.plugin.sh"
+  _expect ls deny
+}
+
+@test "unknown decision: a bash plugin whose check does not exist denies" {
+  _bash_plugin deny
+  sed -i 's/^probe_eval() {$/unused() {/' "$TEST_TMP/lk/plugins.d/probe.plugin.sh"
+  _expect ls deny
+}
