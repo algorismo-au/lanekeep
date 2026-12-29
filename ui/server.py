@@ -82,25 +82,40 @@ def _load_pricing():
         return {}
 
 
+def _resolve_pricing(model: str, pricing_overrides: dict = None):
+    """Rates for a model with overrides applied, or None when unpriced."""
+    models = _load_pricing()
+    if not model or not models:
+        return None
+    # Strip date suffix: "<model>-YYYYMMDD" → "<model>"
+    stripped = re.sub(r'-\d{8}$', '', model)
+    pricing = dict(models.get(model) or models.get(stripped) or {})
+    ovr = (pricing_overrides or {}).get(model) or (pricing_overrides or {}).get(stripped)
+    if isinstance(ovr, dict):
+        pricing.update(ovr)
+    rate_keys = ('input_per_mtok', 'output_per_mtok',
+                 'cache_write_per_mtok', 'cache_read_per_mtok')
+    return pricing if all(k in pricing for k in rate_keys) else None
+
+
+def _load_pricing_overrides() -> dict:
+    """budget.pricing_overrides from the project config, or {}."""
+    if CONFIG_PATH is None:
+        return {}
+    try:
+        cfg = json.loads(Path(CONFIG_PATH).read_text(encoding='utf-8'))
+        return cfg.get('budget', {}).get('pricing_overrides', {}) or {}
+    except (OSError, json.JSONDecodeError, AttributeError):
+        return {}
+
+
 def _compute_cost(model: str, input_toks: int, cache_create_toks: int,
                   cache_read_toks: int, output_toks: int,
                   pricing_overrides: dict = None):
     """Compute session cost and cache savings. Returns (cost, savings) or (None, None)."""
-    models = _load_pricing()
-    if not model or not models:
-        return None, None
-    pricing = dict(models.get(model) or {})
-    if not pricing:
-        # Strip date suffix: "<model>-YYYYMMDD" → "<model>"
-        stripped = re.sub(r'-\d{8}$', '', model)
-        pricing = dict(models.get(stripped) or {})
+    pricing = _resolve_pricing(model, pricing_overrides)
     if not pricing:
         return None, None
-    # Apply per-model overrides from config
-    if pricing_overrides:
-        ovr = pricing_overrides.get(model) or pricing_overrides.get(re.sub(r'-\d{8}$', '', model))
-        if ovr and isinstance(ovr, dict):
-            pricing.update(ovr)
     non_cached = max(0, input_toks - cache_create_toks - cache_read_toks)
     cost = (non_cached * pricing['input_per_mtok']
             + cache_create_toks * pricing['cache_write_per_mtok']
@@ -344,8 +359,9 @@ def _compute_alltime_from_traces(trace_dir):
     latency stats, and files_touched. Uses mtime-based caching.
     """
     global _alltime_cache
-    mtime_key = _trace_mtime_key(trace_dir)
-    if mtime_key is not None and mtime_key == _alltime_cache['key'] and _alltime_cache['data'] is not None:
+    overrides = _load_pricing_overrides()
+    mtime_key = (_trace_mtime_key(trace_dir), json.dumps(overrides, sort_keys=True))
+    if mtime_key == _alltime_cache['key'] and _alltime_cache['data'] is not None:
         return _alltime_cache['data']
 
     files_touched = {}  # fp -> {ops: {tool: count}, last_tool, last_ts, denied: int, sessions: set()}
@@ -389,8 +405,9 @@ def _compute_alltime_from_traces(trace_dir):
         _model = next(iter(_pricing_models), '')
     _input_rate = 0.0
     _output_rate = 0.0
-    if _model and _pricing_models:
-        _pr = _pricing_models.get(_model) or _pricing_models.get(re.sub(r'-\d{8}$', '', _model)) or {}
+    _pr = _resolve_pricing(_model, overrides)
+    _est_unknown = bool(_model) and _pr is None
+    if _pr:
         if _pr.get('input_per_mtok'):
             _input_rate = _pr['input_per_mtok'] / 1_000_000
         if _pr.get('output_per_mtok'):
@@ -463,6 +480,7 @@ def _compute_alltime_from_traces(trace_dir):
                                 'tool': entry.get('tool_name', ''),
                                 'preview': preview,
                                 'cost': entry_cost,
+                                'cost_unknown': _est_unknown,
                             })
                             # Cap to avoid unbounded memory on large trace dirs
                             if len(result['top_cost_entries']) > 100:
@@ -1151,7 +1169,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             mtime_key = _trace_mtime_key(trace_dir)
             # Cache only for unfiltered (all) requests
-            cache_key = (mtime_key, time_range)
+            overrides = _load_pricing_overrides()
+            cache_key = (mtime_key, time_range, json.dumps(overrides, sort_keys=True))
             if cache_key == _trends_cache['key'] and _trends_cache['data'] is not None:
                 self._respond(200, _trends_cache['data'], 'application/json')
                 return
@@ -1272,8 +1291,9 @@ class Handler(BaseHTTPRequestHandler):
             # Resolve pricing rates (per-token, not per-MTok)
             _input_rate = 0.0  # $/token
             _output_rate = 0.0
-            if _trend_model and _pricing_models:
-                _pr = _pricing_models.get(_trend_model) or _pricing_models.get(re.sub(r'-\d{8}$', '', _trend_model)) or {}
+            _pr = _resolve_pricing(_trend_model, overrides)
+            _trend_unknown = bool(_trend_model) and _pr is None
+            if _pr:
                 if _pr.get('input_per_mtok'):
                     _input_rate = _pr['input_per_mtok'] / 1_000_000
                 if _pr.get('output_per_mtok'):
@@ -1297,6 +1317,7 @@ class Handler(BaseHTTPRequestHandler):
                 running_cost = round(running_cost + bucket_cost, 6)
                 b['cost'] = bucket_cost
                 b['cost_cumulative'] = running_cost
+                b['cost_unknown'] = _trend_unknown
                 bucket_list.append(b)
             result = {'granularity': granularity, 'buckets': bucket_list, 'range': time_range,
                       'model': _trend_model, 'span_seconds': round(span)}
@@ -1654,6 +1675,9 @@ class Handler(BaseHTTPRequestHandler):
             if cost is not None:
                 budget['cost'] = cost
                 budget['cache_savings'] = cache_savings
+            budget['cost_unknown'] = (
+                cost is None and bool(context_model) and context_model != '<synthetic>'
+                and budget.get('input_tokens', 0) + budget.get('output_tokens', 0) > 0)
 
             result['budget'] = budget
 
@@ -1706,8 +1730,9 @@ class Handler(BaseHTTPRequestHandler):
                         _s_model = next(iter(_s_pricing), '')
                     _s_input_rate = 0.0
                     _s_output_rate = 0.0
-                    if _s_model and _s_pricing:
-                        _s_pr = _s_pricing.get(_s_model) or _s_pricing.get(re.sub(r'-\d{8}$', '', _s_model)) or {}
+                    _s_pr = _resolve_pricing(_s_model, _load_pricing_overrides())
+                    _s_unknown = bool(_s_model) and _s_pr is None
+                    if _s_pr:
                         if _s_pr.get('input_per_mtok'):
                             _s_input_rate = _s_pr['input_per_mtok'] / 1_000_000
                         if _s_pr.get('output_per_mtok'):
@@ -1766,6 +1791,7 @@ class Handler(BaseHTTPRequestHandler):
                                                 'tool': entry.get('tool_name', ''),
                                                 'preview': preview,
                                                 'cost': entry_cost,
+                                                'cost_unknown': _s_unknown,
                                             })
                                         except (TypeError, ValueError):
                                             pass
@@ -1808,6 +1834,8 @@ class Handler(BaseHTTPRequestHandler):
             # Cumulative cost: stored historical + current session
             cumulative['total_cost'] = cumulative.get('total_cost', 0) + (budget.get('cost') or 0)
             cumulative['total_cache_savings'] = cumulative.get('total_cache_savings', 0) + (budget.get('cache_savings') or 0)
+            cumulative['cost_incomplete'] = bool(
+                cumulative.get('unpriced_sessions', 0) or budget.get('cost_unknown'))
             # Replace lossy cumulative.json qualitative fields with trace-derived data
             alltime = _compute_alltime_from_traces(trace_dir)
             cumulative['decisions'] = alltime['decisions']

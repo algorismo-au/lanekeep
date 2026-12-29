@@ -99,12 +99,12 @@ _write_state() {
   [ "$sep_count" -eq 2 ]
 }
 
-# --- AC 6: unknown model → cost falls back to $0.00 but line still prints ---
-@test "unknown model produces \$0.00 cost without error" {
+# --- AC 6: unknown model → cost is reported as unknown but line still prints ---
+@test "unknown model reports unknown cost without error" {
   _write_state 1000 0 0 500 "totally-made-up-model" "T-1"
   run "$TRACE_BIN" --summary cost-line
   [ "$status" -eq 0 ]
-  [[ "$output" == "\$0.00 · "* ]]
+  [[ "$output" == "unknown · "* ]]
 }
 
 # --- AC 7: no-data → exit 1, empty stdout, stderr message ---

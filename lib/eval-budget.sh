@@ -47,6 +47,9 @@ estimate_tokens() {
   echo $(( (char_count + 3) / 4 ))
 }
 
+# shellcheck source=pricing.sh
+source "${BASH_SOURCE[0]%/*}/pricing.sh"
+
 # Read real input token count from Claude Code transcript JSONL.
 # The last assistant entry's usage contains the current context window size.
 # Sets: _TRANSCRIPT_INPUT_TOKENS, _TRANSCRIPT_AVAILABLE, _TRANSCRIPT_MODEL,
@@ -105,6 +108,8 @@ budget_eval() {
   BUDGET_REASON="Within budget"
   BUDGET_HINT=""
   BUDGET_CUMULATIVE_HALTED=""
+  BUDGET_WARN=""
+  BUDGET_WARN_KEY=""
 
   local state="$LANEKEEP_STATE_FILE"
   local tool_input="${1:-}"
@@ -576,6 +581,26 @@ budget_eval() {
     fi
   fi
 
+  # An unpriced model can't be checked against a cost limit: warn, don't block.
+  # The handler records the warning once it is actually sent.
+  local _limit_model="${_TRANSCRIPT_MODEL:-${_prev_model:-}}"
+  local _limit_pricing="${LANEKEEP_DIR:-}/data/pricing.json"
+  if [ -n "$_limit_model" ] && [ "$_limit_model" != "<synthetic>" ] && [ -f "$_limit_pricing" ] \
+     && { { [ -n "$max_cost" ] && [ "$max_cost" != "null" ]; } \
+       || { [ -n "$max_total_cost" ] && [ "$max_total_cost" != "null" ]; } \
+       || { [ -n "${LANEKEEP_TASK_ID:-}" ] && [ -n "$max_task_cost" ] && [ "$max_task_cost" != "null" ]; }; }; then
+    local _limit_ovr='{}'
+    if [ -f "$LANEKEEP_CONFIG_FILE" ]; then
+      _limit_ovr=$(jq -c '.budget.pricing_overrides // {}' "$LANEKEEP_CONFIG_FILE" 2>/dev/null) || _limit_ovr='{}'
+    fi
+    local _warn_key="${session_id}|${_limit_model}"
+    if ! pricing::is_priced "$_limit_model" "$_limit_pricing" "$_limit_ovr" \
+       && [ "$(cat "${state}.cost-warned" 2>/dev/null)" != "$_warn_key" ]; then
+      BUDGET_WARN_KEY="$_warn_key"
+      BUDGET_WARN="[LaneKeep] WARNING — no pricing for model '${_limit_model}', so cost limits cannot be checked. Add budget.pricing_overrides for it with input_per_mtok, output_per_mtok, cache_write_per_mtok and cache_read_per_mtok."
+    fi
+  fi
+
   # Check session cost limit
   local _session_cost=""
   if { [ -n "$max_cost" ] && [ "$max_cost" != "null" ]; } \
@@ -593,11 +618,9 @@ budget_eval() {
         --argjson cctoks "$cache_creation_st" \
         --argjson crtoks "$cache_read_st" \
         --argjson otoks "$output_tokens_st" \
-        --argjson overrides "$_cost_ovr" '
-        ((.models[$model] // .models[($model | gsub("-[0-9]{8}$";""))]) // {}) as $base |
-        (($overrides[$model] // $overrides[($model | gsub("-[0-9]{8}$";""))]) // {}) as $ovr |
-        ($base + $ovr) as $p |
-        if ($p | has("input_per_mtok")) then
+        --argjson overrides "$_cost_ovr" "$LANEKEEP_RATES_JQ"'
+        lk_rates(.models; $overrides; $model) as $p |
+        if $p != null then
           ((([0, ($itoks - $cctoks - $crtoks)] | max) * $p.input_per_mtok
             + $cctoks * $p.cache_write_per_mtok
             + $crtoks * $p.cache_read_per_mtok
@@ -694,11 +717,9 @@ budget_eval() {
           --argjson cctoks "$cache_creation_st" \
           --argjson crtoks "$cache_read_st" \
           --argjson otoks "$task_output_tokens_st" \
-          --argjson overrides "$_tcost_ovr" '
-          ((.models[$model] // .models[($model | gsub("-[0-9]{8}$";""))]) // {}) as $base |
-          (($overrides[$model] // $overrides[($model | gsub("-[0-9]{8}$";""))]) // {}) as $ovr |
-          ($base + $ovr) as $p |
-          if ($p | has("input_per_mtok")) then
+          --argjson overrides "$_tcost_ovr" "$LANEKEEP_RATES_JQ"'
+          lk_rates(.models; $overrides; $model) as $p |
+          if $p != null then
             ((([0, ($itoks - $cctoks - $crtoks)] | max) * $p.input_per_mtok
               + $cctoks * $p.cache_write_per_mtok
               + $crtoks * $p.cache_read_per_mtok

@@ -1195,6 +1195,13 @@ lanekeep-parse-spec <file>   # Parse PRP markdown to TaskSpec
 lanekeep-parse-plan <file>   # Parse IMPLEMENTATION_PLAN.json to TaskSpec (stdout: TaskSpec, stderr: task id)
 ```
 
+A model with no rates shows as `unknown` cost, and a total that includes one is
+marked `(incomplete)`; in JSON, `cost_incomplete` is `true` and `cost` is `null`
+when nothing could be priced. While a cost limit is set, an unpriced model
+produces one warning per session and is not blocked. To price it, set all of
+`input_per_mtok`, `output_per_mtok`, `cache_write_per_mtok` and
+`cache_read_per_mtok` under `budget.pricing_overrides.<model>`.
+
 ### Static Settings Audit — `lanekeep audit-settings`
 
 Scans `.claude/settings.json` + `.claude/settings.local.json` for dangerous
