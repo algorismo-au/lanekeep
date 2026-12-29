@@ -1203,7 +1203,8 @@ produces one warning per session and is not blocked. To price it, set all of
 `cache_read_per_mtok` under `budget.pricing_overrides.<model>`.
 
 `claude-haiku-5-5` is priced by prompt length, with a higher rate over 100,000
-tokens. An override replaces both rates.
+tokens. Once a session or task has had a prompt over that size, its cost uses
+the higher rate. An override replaces both rates.
 
 ### Static Settings Audit — `lanekeep audit-settings`
 

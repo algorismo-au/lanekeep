@@ -46,6 +46,14 @@ class TestPromptSizePricing(unittest.TestCase):
         self.assertEqual(self._cost(200_000, ovr), 1.2)
 
 
+class TestPeakPrompt(unittest.TestCase):
+
+    def test_earlier_long_prompt_keeps_higher_rate(self):
+        cost, _ = srv._compute_cost('claude-haiku-5-5', 50_000, 0, 0, 1_000_000,
+                                    peak_prompt_tokens=200_000)
+        self.assertEqual(cost, 2.525)
+
+
 class TestEstimates(unittest.TestCase):
 
     def setUp(self):

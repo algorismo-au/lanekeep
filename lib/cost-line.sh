@@ -81,6 +81,7 @@ cost_line::_read_state() {
   jq -r '
     "model=" + (.model // "" | @sh),
     "itoks=" + (.input_tokens // 0 | tostring | @sh),
+    "peak=" + (.peak_input_tokens // .input_tokens // 0 | tostring | @sh),
     "otoks=" + (.output_tokens // 0 | tostring | @sh),
     "cctoks=" + (.cache_creation_input_tokens // 0 | tostring | @sh),
     "crtoks=" + (.cache_read_input_tokens // 0 | tostring | @sh),
@@ -108,9 +109,10 @@ cost_line::_load_current() {
 
   local _s
   _s=$(cost_line::_read_state "$state_file") || return 0
-  local model="" itoks=0 otoks=0 cctoks=0 crtoks=0 start_epoch=0 session_id="" task_id=""
+  local model="" itoks=0 peak=0 otoks=0 cctoks=0 crtoks=0 start_epoch=0 session_id="" task_id=""
   eval "$_s" || return 0
   [[ "$itoks" =~ ^[0-9]+$ ]] || itoks=0
+  [[ "$peak" =~ ^[0-9]+$ ]] || peak=0
   [[ "$otoks" =~ ^[0-9]+$ ]] || otoks=0
   [[ "$cctoks" =~ ^[0-9]+$ ]] || cctoks=0
   [[ "$crtoks" =~ ^[0-9]+$ ]] || crtoks=0
@@ -128,7 +130,7 @@ cost_line::_load_current() {
   local session_cost=0 session_savings=0 session_unpriced=false
   eval "$(cumulative::_calc_cost_jq \
     "$model" "$itoks" "$cctoks" "$crtoks" "$otoks" \
-    "$pricing_file" "$config_file")" || true
+    "$pricing_file" "$config_file" "$peak")" || true
   CUR_COST="$session_cost"
   CUR_SAVINGS="$session_savings"
   CUR_UNPRICED="$session_unpriced"

@@ -10,7 +10,8 @@ _cumulative_empty() {
 }
 
 # Compute session cost from token counts + pricing table (with config overrides).
-# Args: model itoks cctoks crtoks otoks pricing_file config_file
+# Args: model itoks cctoks crtoks otoks pricing_file config_file [peak_itoks]
+# peak_itoks selects prompt-length rates; defaults to itoks.
 # Echoes three shell-eval lines:
 #   session_cost=<float>
 #   session_savings=<float>
@@ -20,7 +21,7 @@ _cumulative_empty() {
 # (PR-body / JSON cost exporter) so pricing math has a single source of truth.
 cumulative::_calc_cost_jq() {
   local model="$1" itoks="$2" cctoks="$3" crtoks="$4" otoks="$5"
-  local pricing_file="$6" config_file="$7"
+  local pricing_file="$6" config_file="$7" peak="${8:-$2}"
 
   if [ -z "$model" ] || [ ! -f "$pricing_file" ]; then
     local _unpriced=false
@@ -36,11 +37,12 @@ cumulative::_calc_cost_jq() {
 
   jq -r --arg model "$model" \
     --argjson itoks "$itoks" \
+    --argjson peak "$peak" \
     --argjson cctoks "$cctoks" \
     --argjson crtoks "$crtoks" \
     --argjson otoks "$otoks" \
     --argjson overrides "$_ovr" "$LANEKEEP_RATES_JQ"'
-    lk_rates(.models; $overrides; $model; $itoks) as $p |
+    lk_rates(.models; $overrides; $model; ([$itoks, $peak] | max)) as $p |
     if $p != null then
       ((([0, ($itoks - $cctoks - $crtoks)] | max) * $p.input_per_mtok
         + $cctoks * $p.cache_write_per_mtok
@@ -122,12 +124,13 @@ cumulative_init() {
 
   # Read previous session's final counters
   local prev_actions=0 prev_events=0 prev_tokens=0 prev_input_tokens=0 prev_output_tokens=0 prev_start=0
-  local prev_cache_creation=0 prev_cache_read=0 prev_model="" prev_session_id="" prev_task_id=""
+  local prev_peak_input=0 prev_cache_creation=0 prev_cache_read=0 prev_model="" prev_session_id="" prev_task_id=""
   eval "$(jq -r '
     "prev_actions=" + (.action_count // 0 | tostring | @sh),
     "prev_events=" + (.total_events // 0 | tostring | @sh),
     "prev_tokens=" + (.token_count // 0 | tostring | @sh),
     "prev_input_tokens=" + (.input_tokens // 0 | tostring | @sh),
+    "prev_peak_input=" + (.peak_input_tokens // .input_tokens // 0 | tostring | @sh),
     "prev_output_tokens=" + (.output_tokens // 0 | tostring | @sh),
     "prev_cache_creation=" + (.cache_creation_input_tokens // 0 | tostring | @sh),
     "prev_cache_read=" + (.cache_read_input_tokens // 0 | tostring | @sh),
@@ -140,6 +143,7 @@ cumulative_init() {
   [[ "$prev_events" =~ ^[0-9]+$ ]] || prev_events=0
   [[ "$prev_tokens" =~ ^[0-9]+$ ]] || prev_tokens=0
   [[ "$prev_input_tokens" =~ ^[0-9]+$ ]] || prev_input_tokens=0
+  [[ "$prev_peak_input" =~ ^[0-9]+$ ]] || prev_peak_input=0
   [[ "$prev_output_tokens" =~ ^[0-9]+$ ]] || prev_output_tokens=0
   [[ "$prev_cache_creation" =~ ^[0-9]+$ ]] || prev_cache_creation=0
   [[ "$prev_cache_read" =~ ^[0-9]+$ ]] || prev_cache_read=0
@@ -156,7 +160,7 @@ cumulative_init() {
   eval "$(cumulative::_calc_cost_jq \
     "$prev_model" "$prev_input_tokens" "$prev_cache_creation" \
     "$prev_cache_read" "$prev_output_tokens" \
-    "$pricing_file" "$config_file")" || true
+    "$pricing_file" "$config_file" "$prev_peak_input")" || true
 
   # Compute elapsed time
   local now elapsed=0

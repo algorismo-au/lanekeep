@@ -116,9 +116,10 @@ def _load_pricing_overrides() -> dict:
 
 def _compute_cost(model: str, input_toks: int, cache_create_toks: int,
                   cache_read_toks: int, output_toks: int,
-                  pricing_overrides: dict = None):
+                  pricing_overrides: dict = None, peak_prompt_tokens: int = 0):
     """Compute session cost and cache savings. Returns (cost, savings) or (None, None)."""
-    pricing = _resolve_pricing(model, pricing_overrides, input_toks)
+    pricing = _resolve_pricing(model, pricing_overrides,
+                               max(input_toks, peak_prompt_tokens or 0))
     if not pricing:
         return None, None
     non_cached = max(0, input_toks - cache_create_toks - cache_read_toks)
@@ -1537,6 +1538,7 @@ class Handler(BaseHTTPRequestHandler):
                         budget['elapsed_min'] = round((time.time() - start_epoch) / 60, 1)
                     budget['tokens'] = st.get('token_count', 0)
                     budget['input_tokens'] = st.get('input_tokens', 0)
+                    budget['peak_input_tokens'] = st.get('peak_input_tokens', 0)
                     budget['output_tokens'] = st.get('output_tokens', 0)
                     budget['cache_creation_input_tokens'] = st.get('cache_creation_input_tokens', 0)
                     budget['cache_read_input_tokens'] = st.get('cache_read_input_tokens', 0)
@@ -1676,7 +1678,8 @@ class Handler(BaseHTTPRequestHandler):
                 budget.get('cache_creation_input_tokens', 0),
                 budget.get('cache_read_input_tokens', 0),
                 budget.get('output_tokens', 0),
-                pricing_overrides=_pricing_ovr)
+                pricing_overrides=_pricing_ovr,
+                peak_prompt_tokens=budget.get('peak_input_tokens', 0))
             if cost is not None:
                 budget['cost'] = cost
                 budget['cache_savings'] = cache_savings
