@@ -782,10 +782,10 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
                   esac
                 done < <(env)
                 set +e
-                source "$plugin" 2>/dev/null || { echo "CRASHED"; exit 0; }
+                source "$plugin" >/dev/null 2>&1 || { echo "CRASHED"; exit 0; }
                 # Find registered eval function
                 for func in $LANEKEEP_PLUGIN_EVALS; do
-                  "$func" "$TOOL_NAME" "$TOOL_INPUT" 2>/dev/null
+                  "$func" "$TOOL_NAME" "$TOOL_INPUT" >/dev/null 2>&1
                   prefix="${func%_eval}"
                   prefix_upper=$(printf '%s' "$prefix" | tr '[:lower:]' '[:upper:]')
                   declare -n _p_ref="${prefix_upper}_PASSED" 2>/dev/null || true
@@ -794,6 +794,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
                   p="${_p_ref:-true}"
                   r="${_r_ref:-}"
                   d="${_d_ref:-deny}"
+                  [ "$p" = "true" ] || p=false
                   unset -n _p_ref _r_ref _d_ref
                   # One line per field, or the reader below takes a reason as the decision
                   printf '%s\n%s\n%s\n%s\n' "$func" "$p" "${r//$'\n'/ }" "${d//$'\n'/ }"
@@ -818,8 +819,8 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
               # Convert JSON response to 4-line format for existing parser
               if [ "$plugin_result" != "CRASHED" ] && [ -n "$plugin_result" ]; then
                 plugin_result=$(printf '%s' "$plugin_result" | jq -r '
-                  (.name // "polyglot" | tostring | gsub("\n"; " ") | if . == "" then "polyglot" else . end), (if .passed == false then "false" else "true" end),
-                  ((.reason // "") | gsub("\n"; " ")), (.decision // "deny" | tostring | gsub("\n"; " "))' 2>/dev/null) || plugin_result="CRASHED"
+                  (.name // "polyglot" | tostring | gsub("\n"; " ") | if . == "" then "polyglot" else . end), (if .passed == false then "false" elif .passed == true or .passed == null then "true" else error("passed is not true or false") end),
+                  ((.reason // "") | gsub("\n"; " ")), (.decision // "deny" | tostring | gsub("\n"; " ") | if . == "" then "deny" else . end)' 2>/dev/null) || plugin_result="CRASHED"
               fi
               ;;
           esac

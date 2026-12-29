@@ -161,9 +161,9 @@ cmd_test() {
     plugin_result=$(
       set +e
       # shellcheck source=/dev/null
-      source "$plugin" 2>/dev/null || { echo "CRASHED"; exit 0; }
+      source "$plugin" >/dev/null 2>&1 || { echo "CRASHED"; exit 0; }
       for func in $LANEKEEP_PLUGIN_EVALS; do
-        "$func" "$tool_name" "$tool_input" 2>/dev/null
+        "$func" "$tool_name" "$tool_input" >/dev/null 2>&1
         prefix="${func%_eval}"
         prefix_upper=$(printf '%s' "$prefix" | tr '[:lower:]' '[:upper:]')
         declare -n _p_ref="${prefix_upper}_PASSED" 2>/dev/null || true
@@ -172,6 +172,7 @@ cmd_test() {
         p="${_p_ref:-true}"
         r="${_r_ref:-}"
         d="${_d_ref:-deny}"
+        [ "$p" = "true" ] || p=false
         unset -n _p_ref _r_ref _d_ref
         printf '%s\n%s\n%s\n%s\n' "$func" "$p" "$r" "$d"
       done

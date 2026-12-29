@@ -148,3 +148,36 @@ PLUGIN
   _plugin '"deny","name":""'
   _expect ls deny
 }
+
+# Args: the whole JSON a non-bash plugin prints
+_plugin_output() {
+  _plugin '"deny"'
+  printf '#!/usr/bin/env bash\ncat >/dev/null\necho %q\n' "$1" > "$TEST_TMP/lk/plugins.d/probe.plugin"
+}
+
+@test "unknown decision: a plugin with an empty decision denies" {
+  _plugin '""'
+  _expect ls deny
+}
+
+@test "unknown decision: a plugin whose 'passed' is a string denies" {
+  _plugin_output '{"passed":"false","reason":"probe","decision":"deny"}'
+  _expect ls deny
+}
+
+@test "unknown decision: a plugin that passes is still allowed" {
+  _plugin_output '{"passed":true,"reason":""}'
+  _expect ls allow
+}
+
+@test "unknown decision: a bash plugin that prints output still denies" {
+  _bash_plugin deny
+  sed -i 's/^probe_eval() {$/probe_eval() {\n  echo debug output/' "$TEST_TMP/lk/plugins.d/probe.plugin.sh"
+  _expect ls deny
+}
+
+@test "unknown decision: a bash plugin whose 'passed' is not true denies" {
+  _bash_plugin deny
+  sed -i 's/PROBE_PASSED=false/PROBE_PASSED=no/' "$TEST_TMP/lk/plugins.d/probe.plugin.sh"
+  _expect ls deny
+}
