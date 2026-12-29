@@ -194,6 +194,28 @@ codediff_eval() {
     "[LaneKeep] DENIED by CodeDiffEvaluator (Tier 2, score: 0.9)\nBlocked pattern detected: '%PAT%'\nSuggestion: This operation is not permitted" \
     || return 1
 
+  # --- Hidden Unicode character detection → deny ---
+  # Scans Write/Edit tool input for invisible/bidirectional Unicode characters
+  # that can be used for trojan-source attacks or content smuggling.
+  # Uses PCRE (grep -P) to match Unicode codepoints in the raw tool input.
+  if [ "$_CD_HIDDEN_CHARS_ENABLED" != "false" ]; then
+    while IFS= read -r pattern; do
+      [ -z "$pattern" ] && continue
+      if (( ${EPOCHSECONDS:-$(date +%s)} - _cd_pcre_start >= _cd_pcre_budget )); then
+        CODEDIFF_PASSED=false
+        CODEDIFF_REASON="[LaneKeep] DENIED by CodeDiffEvaluator (Tier 2)\nPCRE timeout budget exceeded (${_cd_pcre_budget}s cumulative)"
+        return 1
+      fi
+      if printf '%s' "$tool_input" | timeout 1 grep -qP -- "$pattern" 2>/dev/null; then
+        local char_desc
+        char_desc=$(printf '%s' "$tool_input" | timeout 1 grep -oP -- "$pattern" 2>/dev/null | head -1 | od -A n -t x1 | tr -d ' \n')
+        CODEDIFF_PASSED=false
+        CODEDIFF_REASON="[LaneKeep] DENIED by CodeDiffEvaluator (Tier 2, score: 0.9)\nHidden Unicode character detected (bytes: ${char_desc:-unknown})\nSuggestion: Remove invisible/bidirectional Unicode characters — these can be used for trojan-source or content-smuggling attacks"
+        return 1
+      fi
+    done <<< "$_CD_HIDDEN_CHARS_PATTERNS"
+  fi
+
   # --- Ask patterns → ask (escalate to user) ---
   _cd_check_grepf "$_CD_ASK_PATTERNS" \
     "[LaneKeep] NEEDS APPROVAL — CodeDiffEvaluator (Tier 2)\nPattern matched: '%PAT%'\nThis operation requires user confirmation" \
@@ -221,28 +243,6 @@ codediff_eval() {
         return 1
       fi
     done <<< "$_CD_ENCODING_PATTERNS"
-  fi
-
-  # --- Hidden Unicode character detection → deny ---
-  # Scans Write/Edit tool input for invisible/bidirectional Unicode characters
-  # that can be used for trojan-source attacks or content smuggling.
-  # Uses PCRE (grep -P) to match Unicode codepoints in the raw tool input.
-  if [ "$_CD_HIDDEN_CHARS_ENABLED" != "false" ]; then
-    while IFS= read -r pattern; do
-      [ -z "$pattern" ] && continue
-      if (( ${EPOCHSECONDS:-$(date +%s)} - _cd_pcre_start >= _cd_pcre_budget )); then
-        CODEDIFF_PASSED=false
-        CODEDIFF_REASON="[LaneKeep] DENIED by CodeDiffEvaluator (Tier 2)\nPCRE timeout budget exceeded (${_cd_pcre_budget}s cumulative)"
-        return 1
-      fi
-      if printf '%s' "$tool_input" | timeout 1 grep -qP -- "$pattern" 2>/dev/null; then
-        local char_desc
-        char_desc=$(printf '%s' "$tool_input" | timeout 1 grep -oP -- "$pattern" 2>/dev/null | head -1 | od -A n -t x1 | tr -d ' \n')
-        CODEDIFF_PASSED=false
-        CODEDIFF_REASON="[LaneKeep] DENIED by CodeDiffEvaluator (Tier 2, score: 0.9)\nHidden Unicode character detected (bytes: ${char_desc:-unknown})\nSuggestion: Remove invisible/bidirectional Unicode characters — these can be used for trojan-source or content-smuggling attacks"
-        return 1
-      fi
-    done <<< "$_CD_HIDDEN_CHARS_PATTERNS"
   fi
 
   # --- Homoglyph detection → ask ---

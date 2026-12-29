@@ -729,6 +729,12 @@ Evaluator `decision` settings and `input_pii.on_detect` take `allow`, `warn`,
 `result_transform.on_detect` masks output instead, and an unknown word there
 redacts.
 
+Across checks the strictest verdict wins: `deny`, then `ask`, then `warn`, then
+`allow`. Only a `deny` stops the checks that follow. A `warn` is added to the
+result while the other checks run, and a call that only warns counts against
+`budget.max_actions` like an allowed one. Within the rule list itself, the first
+matching rule still wins.
+
 ### Notifications
 
 | Key | Type | Default | Description |
@@ -937,8 +943,8 @@ injection markers before the agent ingests it. Fires on:
 
 For each covered call the file is resolved on disk (symlinks required to stay
 inside `PROJECT_DIR`), gated on skip / always-scan / include-extension lists,
-then pattern-matched with `grep -qP` against six configurable classes. First
-match wins; each class carries its own decision.
+then pattern-matched with `grep -qP` against six configurable classes. Each class
+carries its own decision, and the strictest matching class wins.
 
 | Class | Default | What it catches |
 |-------|---------|-----------------|

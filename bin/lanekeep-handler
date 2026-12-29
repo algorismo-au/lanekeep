@@ -40,6 +40,7 @@ _fixer_advisory_capture() {
 
 # Phase 1: Always-needed modules (config resolution, license tier)
 source "$LANEKEEP_DIR/lib/config.sh"
+source "$LANEKEEP_DIR/lib/verdict.sh"
 source "$LANEKEEP_DIR/lib/license.sh"
 resolve_license_tier
 
@@ -393,8 +394,7 @@ case "$HOOK_EVENT" in
 
     # --- Tier 0: Config integrity ---
     if ! verify_config_integrity; then
-      BLOCKED=true
-      BLOCK_REASON="$INTEGRITY_REASON"
+      verdict::add deny "$INTEGRITY_REASON"
       RESULTS+=("$(printf '{"name":"ConfigIntegrity","tier":0,"score":1.0,"passed":false,"detail":"%s"}' "$(_json_escape "$INTEGRITY_REASON")")")
     fi
 
@@ -402,9 +402,7 @@ case "$HOOK_EVENT" in
     if [ "$BLOCKED" = false ]; then
       # shellcheck disable=SC2153  # TOOL_NAME set by eval "$_REQ_EXTRACT" above
       if ! schema_eval "$TOOL_NAME"; then
-        BLOCKED=true
-        BLOCK_REASON="$SCHEMA_REASON"
-        BLOCK_DECISION="deny"
+        verdict::add deny "$SCHEMA_REASON"
       fi
       _se_score=1; [ "$SCHEMA_PASSED" = true ] && _se_score=0
       RESULTS+=("$(printf '{"name":"SchemaEvaluator","tier":0.5,"score":%d,"passed":%s,"detail":"%s"}' \
@@ -420,9 +418,7 @@ case "$HOOK_EVENT" in
       if declare -f scope_containment_eval >/dev/null 2>&1; then
         # shellcheck disable=SC2153  # TOOL_NAME/TOOL_INPUT set by eval "$_REQ_EXTRACT" above
         if ! scope_containment_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-          BLOCKED=true
-          BLOCK_REASON="$SCOPE_REASON"
-          BLOCK_DECISION="$SCOPE_DECISION"
+          verdict::add "$SCOPE_DECISION" "$SCOPE_REASON"
         fi
         _sc_score="0.9"; [ "$SCOPE_PASSED" = true ] && _sc_score="0"
         RESULTS+=("$(printf '{"name":"ScopeContainmentEvaluator","tier":0.6,"score":%s,"passed":%s,"detail":"%s","compliance":["OWASP-ASI02","CWE-73"]}' \
@@ -449,15 +445,11 @@ case "$HOOK_EVENT" in
       if ! hardblock_check "$TOOL_NAME" "$TOOL_INPUT"; then
         if [ "$HARDBLOCK_DECISION" = "ask" ]; then
           # Escalated hardblock (Control 1) — let later tiers run; final decision is ask
-          BLOCK_DECISION="ask"
-          BLOCK_REASON="$HARDBLOCK_REASON"
-          BLOCK_HINT="${HARDBLOCK_HINT:-}"
+          verdict::add ask "$HARDBLOCK_REASON" "${HARDBLOCK_HINT:-}"
         else
-          BLOCKED=true
-          BLOCK_REASON="$HARDBLOCK_REASON"
-          BLOCK_HINT="${HARDBLOCK_HINT:-}"
+          verdict::add deny "$HARDBLOCK_REASON" "${HARDBLOCK_HINT:-}"
         fi
-        RESULTS+=("$(printf '{"name":"HardBlock","tier":1,"score":1.0,"passed":false,"detail":"%s","escalated":%s}' "$(_json_escape "$BLOCK_REASON")" "$HARDBLOCK_ESCALATED")")
+        RESULTS+=("$(printf '{"name":"HardBlock","tier":1,"score":1.0,"passed":false,"detail":"%s","escalated":%s}' "$(_json_escape "$HARDBLOCK_REASON")" "$HARDBLOCK_ESCALATED")")
       fi
     fi
 
@@ -466,19 +458,9 @@ case "$HOOK_EVENT" in
       # Unified decision table (content-aware rules)
       if [ "$BLOCKED" = false ]; then
         if ! rules_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-          if [ "$RULES_DECISION" = "ask" ]; then
-            # "ask" doesn't block — let later tiers run, then escalate
-            BLOCK_DECISION="ask"
-            BLOCK_REASON="$RULES_REASON"
-            BLOCK_HINT="${RULES_HINT:-}"
-          else
-            BLOCKED=true
-            BLOCK_REASON="$RULES_REASON"
-            BLOCK_HINT="${RULES_HINT:-}"
-            BLOCK_DECISION="$RULES_DECISION"
-          fi
+          verdict::add "$RULES_DECISION" "$RULES_REASON" "${RULES_HINT:-}"
         elif [ "$RULES_DECISION" = "warn" ]; then
-          WARN_REASON="$RULES_REASON"
+          verdict::add warn "$RULES_REASON"
         fi
       fi
       _re_score=1; _re_intent=""
@@ -490,9 +472,7 @@ case "$HOOK_EVENT" in
       # Legacy: codediff only (hardblock now runs unconditionally at Tier 1)
       if [ "$BLOCKED" = false ]; then
         if ! codediff_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-          BLOCKED=true
-          BLOCK_REASON="$CODEDIFF_REASON"
-          BLOCK_DECISION="$CODEDIFF_DECISION"
+          verdict::add "$CODEDIFF_DECISION" "$CODEDIFF_REASON"
         fi
         _cd_score="0.9"; [ "$CODEDIFF_PASSED" = true ] && _cd_score="0"
         RESULTS+=("$(printf '{"name":"CodeDiffEvaluator","tier":2,"score":%s,"passed":%s,"detail":"%s"}' \
@@ -520,11 +500,7 @@ Executing session-written files bypasses content-level evaluation at runtime.
 Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
         RESULTS+=("$(printf '{"name":"SessionWriteExecDetector","tier":2.1,"score":0.5,"passed":true,"detail":"%s","compliance_tags":["cwe:78","attck:t1059.004"]}' \
           "$(_json_escape "$_wte_reason")")")
-        if [ -n "$WARN_REASON" ]; then
-          WARN_REASON="${WARN_REASON}; ${_wte_reason}"
-        else
-          WARN_REASON="$_wte_reason"
-        fi
+        verdict::add warn "$_wte_reason"
       fi
     fi
 
@@ -532,22 +508,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     if [ "$BLOCKED" = false ] && [ "$_CFG_PYTHON_EXEC_ENABLED" != "false" ]; then
       if declare -f python_exec_eval >/dev/null 2>&1; then
         if ! python_exec_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-          if [ "$PYTHON_EXEC_DECISION" = "ask" ]; then
-            if [ "$BLOCK_DECISION" = "ask" ] && [ -n "$BLOCK_REASON" ]; then
-              BLOCK_REASON="${BLOCK_REASON}; ${PYTHON_EXEC_REASON}"
-            else
-              BLOCK_DECISION="ask"
-              BLOCK_REASON="$PYTHON_EXEC_REASON"
-            fi
-            [ -z "$BLOCK_HINT" ] && BLOCK_HINT="${PYTHON_EXEC_HINT:-}"
-          elif [ "$PYTHON_EXEC_DECISION" = "warn" ]; then
-            [ -z "$WARN_REASON" ] && WARN_REASON="$PYTHON_EXEC_REASON"
-          else
-            BLOCKED=true
-            BLOCK_REASON="$PYTHON_EXEC_REASON"
-            BLOCK_HINT="${PYTHON_EXEC_HINT:-}"
-            BLOCK_DECISION="$PYTHON_EXEC_DECISION"
-          fi
+          verdict::add "$PYTHON_EXEC_DECISION" "$PYTHON_EXEC_REASON" "${PYTHON_EXEC_HINT:-}"
         fi
         _pe_score="0.9"; [ "$PYTHON_EXEC_PASSED" = true ] && _pe_score="0"
         RESULTS+=("$(printf '{"name":"PythonExecEvaluator","tier":2.2,"score":%s,"passed":%s,"detail":"%s","subtype":"%s"}' \
@@ -559,9 +520,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     if [ "$BLOCKED" = false ] && [ "$_CFG_WORKFLOW_INJECT_ENABLED" != "false" ]; then
       if declare -f workflow_inject_eval >/dev/null 2>&1; then
         if ! workflow_inject_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-          BLOCKED=true
-          BLOCK_REASON="$WORKFLOW_INJECT_REASON"
-          BLOCK_DECISION="$WORKFLOW_INJECT_DECISION"
+          verdict::add "$WORKFLOW_INJECT_DECISION" "$WORKFLOW_INJECT_REASON"
         fi
         _wi_score="0.9"; [ "$WORKFLOW_INJECT_PASSED" = true ] && _wi_score="0"
         RESULTS+=("$(printf '{"name":"WorkflowInjectionEvaluator","tier":2.5,"score":%s,"passed":%s,"detail":"%s"}' \
@@ -573,9 +532,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     if [ "$BLOCKED" = false ] && [ "$_CFG_RI_ENABLED" != "false" ]; then
       if declare -f repo_injection_eval >/dev/null 2>&1; then
         if ! repo_injection_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-          BLOCKED=true
-          BLOCK_REASON="$REPO_INJECT_REASON"
-          BLOCK_DECISION="$REPO_INJECT_DECISION"
+          verdict::add "$REPO_INJECT_DECISION" "$REPO_INJECT_REASON"
         fi
         _ri_score="0.85"; [ "$REPO_INJECT_PASSED" = true ] && _ri_score="0"
         RESULTS+=("$(printf '{"name":"RepoInjectionEvaluator","tier":2.55,"score":%s,"passed":%s,"detail":"%s","compliance":["OWASP-ASI01","OWASP-ASI06","CWE-1039"]}' \
@@ -586,9 +543,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     # --- Tier 3: Hidden text (CSS/ANSI/HTML injection) ---
     if [ "$BLOCKED" = false ] && [ "$_CFG_HIDDEN_TEXT_ENABLED" != "false" ]; then
       if ! hidden_text_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-        BLOCKED=true
-        BLOCK_REASON="$HIDDEN_TEXT_REASON"
-        BLOCK_DECISION="$HIDDEN_TEXT_DECISION"
+        verdict::add "$HIDDEN_TEXT_DECISION" "$HIDDEN_TEXT_REASON"
       fi
       _ht_score="0.9"; [ "$HIDDEN_TEXT_PASSED" = true ] && _ht_score="0"
       RESULTS+=("$(printf '{"name":"HiddenTextEvaluator","tier":3,"score":%s,"passed":%s,"detail":"%s"}' \
@@ -599,20 +554,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     if [ "$BLOCKED" = false ] && [ "$_CFG_NARRATION_ENABLED" != "false" ]; then
       if declare -f narration_eval >/dev/null 2>&1; then
         if ! narration_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-          if [ "$NARRATION_DECISION" = "ask" ]; then
-            if [ "$BLOCK_DECISION" = "ask" ] && [ -n "$BLOCK_REASON" ]; then
-              BLOCK_REASON="${BLOCK_REASON}; ${NARRATION_REASON}"
-            else
-              BLOCK_DECISION="ask"
-              BLOCK_REASON="$NARRATION_REASON"
-            fi
-            [ -z "$BLOCK_HINT" ] && BLOCK_HINT="${NARRATION_HINT:-}"
-          else
-            BLOCKED=true
-            BLOCK_REASON="$NARRATION_REASON"
-            BLOCK_HINT="${NARRATION_HINT:-}"
-            BLOCK_DECISION="$NARRATION_DECISION"
-          fi
+          verdict::add "$NARRATION_DECISION" "$NARRATION_REASON" "${NARRATION_HINT:-}"
         fi
         _n_score="0.85"; [ "$NARRATION_PASSED" = true ] && _n_score="0"
         RESULTS+=("$(printf '{"name":"NarrationEvaluator","tier":3.1,"score":%s,"passed":%s,"detail":"%s"}' \
@@ -623,19 +565,9 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     # --- Tier 4: Input PII ---
     if [ "$BLOCKED" = false ] && [ "$_CFG_INPUT_PII_ENABLED" != "false" ]; then
       if ! input_pii_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-        if [ "$INPUT_PII_DECISION" = "ask" ] && [ "$BLOCK_DECISION" = "ask" ]; then
-          # Aggregate "ask" reasons from multiple tiers
-          BLOCK_REASON="${BLOCK_REASON}; ${INPUT_PII_REASON}"
-          [ -z "$BLOCK_HINT" ] && BLOCK_HINT="${INPUT_PII_HINT:-}"
-          BLOCKED=true
-        else
-          BLOCKED=true
-          BLOCK_REASON="$INPUT_PII_REASON"
-          BLOCK_HINT="${INPUT_PII_HINT:-}"
-          BLOCK_DECISION="$INPUT_PII_DECISION"
-        fi
+        verdict::add "$INPUT_PII_DECISION" "$INPUT_PII_REASON" "${INPUT_PII_HINT:-}"
       elif [ "$INPUT_PII_DECISION" = "warn" ] && [ -n "$INPUT_PII_REASON" ] && [ "$INPUT_PII_REASON" != "Passed" ]; then
-        WARN_REASON="$INPUT_PII_REASON"
+        verdict::add warn "$INPUT_PII_REASON"
       fi
       _ip_score="0.9"; [ "$INPUT_PII_PASSED" = true ] && _ip_score="0"
       RESULTS+=("$(printf '{"name":"InputPII","tier":4,"score":%s,"passed":%s,"detail":"%s","compliance":%s,"detections":%s}' \
@@ -649,10 +581,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     [ "$BLOCK_DECISION" = "ask" ] && _budget_skip_increment="true"
     if ! budget_eval "$TOOL_INPUT" "$_NOW_EPOCH" "$BLOCKED" "" "$SESSION_ID" "$_budget_skip_increment"; then
       if [ "$BLOCKED" = false ]; then
-        BLOCKED=true
-        BLOCK_REASON="$BUDGET_REASON"
-        BLOCK_HINT="${BUDGET_HINT:-}"
-        BLOCK_DECISION="deny"
+        verdict::add deny "$BUDGET_REASON" "${BUDGET_HINT:-}"
       fi
       # When the denial was a cumulative cap (vs per-session), forward the
       # signal into the trace so consumers see it alongside halted.json.
@@ -662,7 +591,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
       fi
     fi
     if [ -n "$BUDGET_WARN" ]; then
-      WARN_REASON="${WARN_REASON:+${WARN_REASON}; }${BUDGET_WARN}"
+      verdict::add warn "$BUDGET_WARN"
     fi
     _be_score=1; [ "$BUDGET_PASSED" = true ] && _be_score=0
     RESULTS+=("$(printf '{"name":"BudgetEvaluator","tier":5,"score":%d,"passed":%s,"detail":"%s"}' \
@@ -673,17 +602,9 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
       if declare -f context_budget_eval >/dev/null 2>&1; then
         if ! context_budget_eval "$TOOL_NAME" "$TOOL_INPUT"; then
           if [ "$CONTEXT_BUDGET_DECISION" = "deny" ]; then
-            BLOCKED=true
-            BLOCK_REASON="$CONTEXT_BUDGET_REASON"
-            BLOCK_HINT="${CONTEXT_BUDGET_HINT:-}"
-            BLOCK_DECISION="deny"
-          elif [ "$BLOCK_DECISION" = "ask" ]; then
-            BLOCK_REASON="${BLOCK_REASON}; ${CONTEXT_BUDGET_REASON}"
-            [ -z "$BLOCK_HINT" ] && BLOCK_HINT="${CONTEXT_BUDGET_HINT:-}"
+            verdict::add deny "$CONTEXT_BUDGET_REASON" "${CONTEXT_BUDGET_HINT:-}"
           else
-            BLOCK_DECISION="ask"
-            BLOCK_REASON="$CONTEXT_BUDGET_REASON"
-            BLOCK_HINT="${CONTEXT_BUDGET_HINT:-}"
+            verdict::add ask "$CONTEXT_BUDGET_REASON" "${CONTEXT_BUDGET_HINT:-}"
           fi
         fi
         _cb_score="0.8"; [ "$CONTEXT_BUDGET_PASSED" = true ] && _cb_score="0"
@@ -696,14 +617,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     if [ "$BLOCKED" = false ] && [ "$_CFG_MULTI_SESSION_ENABLED" != "false" ]; then
       if declare -f multi_session_eval >/dev/null 2>&1; then
         if ! multi_session_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-          if [ "$BLOCK_DECISION" = "ask" ]; then
-            BLOCK_REASON="${BLOCK_REASON}; ${MULTI_SESSION_REASON}"
-            [ -z "$BLOCK_HINT" ] && BLOCK_HINT="${MULTI_SESSION_HINT:-}"
-          else
-            BLOCK_DECISION="ask"
-            BLOCK_REASON="$MULTI_SESSION_REASON"
-            BLOCK_HINT="${MULTI_SESSION_HINT:-}"
-          fi
+          verdict::add ask "$MULTI_SESSION_REASON" "${MULTI_SESSION_HINT:-}"
         fi
         _ms_score="0.7"; [ "$MULTI_SESSION_PASSED" = true ] && _ms_score="0"
         RESULTS+=("$(printf '{"name":"MultiSessionEvaluator","tier":5.6,"score":%s,"passed":%s,"detail":"%s"}' \
@@ -751,15 +665,11 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
               fi
             done
             if [ -z "$_expected" ]; then
-              BLOCKED=true
-              BLOCK_REASON="[LaneKeep] DENIED: Plugin not in hash allowlist: $_pname"
-              BLOCK_DECISION="deny"
+              verdict::add deny "[LaneKeep] DENIED: Plugin not in hash allowlist: $_pname"
               RESULTS+=("$(printf '{"name":"Plugin:%s","tier":6,"score":1.0,"passed":false,"detail":"Plugin not in hash allowlist, denied"}' "$(_json_escape "$_pname")")")
               break
             elif [ "$_phash" != "$_expected" ]; then
-              BLOCKED=true
-              BLOCK_REASON="[LaneKeep] DENIED: Plugin integrity check failed: $_pname (hash mismatch)"
-              BLOCK_DECISION="deny"
+              verdict::add deny "[LaneKeep] DENIED: Plugin integrity check failed: $_pname (hash mismatch)"
               RESULTS+=("$(printf '{"name":"Plugin:%s","tier":6,"score":1.0,"passed":false,"detail":"%s"}' \
                 "$(_json_escape "$_pname")" "$(_json_escape "Hash mismatch: expected $_expected, got $_phash")")")
               break
@@ -831,9 +741,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
               RESULTS+=("$(printf '{"name":"Plugin:%s","tier":6,"score":0,"passed":true,"detail":"Plugin crashed, skipped (crash_policy=allow)"}' \
                 "$(_json_escape "$(basename "$plugin")")")")
             else
-              BLOCKED=true
-              BLOCK_REASON="[LaneKeep] DENIED: Plugin crashed or timed out: $(basename "$plugin")"
-              BLOCK_DECISION="deny"
+              verdict::add deny "[LaneKeep] DENIED: Plugin crashed or timed out: $(basename "$plugin")"
               RESULTS+=("$(printf '{"name":"Plugin:%s","tier":6,"score":0.9,"passed":false,"detail":"Plugin crashed, denied (fail-closed)"}' \
                 "$(_json_escape "$(basename "$plugin")")")")
               break
@@ -845,37 +753,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
           while IFS= read -r func_name && IFS= read -r p_passed && IFS= read -r p_reason && IFS= read -r p_decision; do
             [ -n "$func_name" ] || continue
             if [ "$p_passed" = "false" ]; then
-              case "${p_decision:-deny}" in
-                deny)
-                  BLOCKED=true
-                  BLOCK_REASON="$p_reason"
-                  BLOCK_DECISION="deny"
-                  ;;
-                ask)
-                  if [ "$BLOCKED" != true ]; then
-                    if [ "$BLOCK_DECISION" = "ask" ]; then
-                      # Aggregate "ask" reasons from multiple tiers
-                      BLOCK_REASON="${BLOCK_REASON}; ${p_reason}"
-                    else
-                      BLOCK_DECISION="ask"
-                      BLOCK_REASON="$p_reason"
-                    fi
-                  fi
-                  ;;
-                warn)
-                  if [ -n "$WARN_REASON" ]; then
-                    WARN_REASON="${WARN_REASON}; ${p_reason}"
-                  else
-                    WARN_REASON="$p_reason"
-                  fi
-                  ;;
-                allow) ;;
-                *)
-                  BLOCKED=true
-                  BLOCK_REASON="$p_reason"
-                  BLOCK_DECISION="$p_decision"
-                  ;;
-              esac
+              verdict::add "${p_decision:-deny}" "$p_reason"
             fi
             _p_score=0.9; [ "$p_passed" = "true" ] && _p_score=0
             RESULTS+=("$(printf '{"name":"Plugin:%s","tier":6,"score":%s,"passed":%s,"detail":"%s"}' \
@@ -888,9 +766,7 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     # --- Tier 7: Semantic (LLM-based) ---
     if [ "$BLOCKED" = false ] && [ "$_CFG_SEMANTIC_ENABLED" != "false" ]; then
       if ! semantic_eval "$TOOL_NAME" "$TOOL_INPUT"; then
-        BLOCKED=true
-        BLOCK_REASON="$SEMANTIC_REASON"
-        BLOCK_DECISION="deny"
+        verdict::add deny "$SEMANTIC_REASON"
       fi
       _sem_score=0.8; [ "$SEMANTIC_PASSED" = "true" ] && _sem_score=0
       RESULTS+=("$(printf '{"name":"SemanticEvaluator","tier":7,"score":%s,"passed":%s,"detail":"%s"}' \
@@ -903,18 +779,10 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
     LATENCY_MS=$(( (END_NS - START_NS) / 1000000 ))
 
     if [ "$BLOCKED" = true ]; then
-      # Evaluator settings and plugins supply this word. One we don't know denies.
-      case "$BLOCK_DECISION" in
-        allow|warn|ask|deny) ;;
-        *)
-          BLOCK_REASON="${BLOCK_REASON}\nUnrecognized decision '${BLOCK_DECISION}', so the call is denied"
-          BLOCK_DECISION="deny"
-          ;;
-      esac
-      DECISION="$BLOCK_DECISION"
+      DECISION="deny"
       REASON=$(format_denial "$BLOCK_REASON" "${RESULTS[@]}")
     elif [ "$BLOCK_DECISION" = "ask" ]; then
-      # Rules said "ask" but no plugin/semantic escalated to deny
+      # A check asked and none that followed denied
       DECISION="ask"
       REASON=$(format_denial "$BLOCK_REASON" "${RESULTS[@]}")
     elif [ -n "$WARN_REASON" ]; then

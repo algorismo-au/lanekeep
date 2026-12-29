@@ -2,6 +2,8 @@
 # shellcheck disable=SC2034  # HIDDEN_TEXT_PASSED, HIDDEN_TEXT_DECISION, HIDDEN_TEXT_REASON set here, read externally via indirection
 # Tier 3: HiddenText evaluator — detects CSS-hidden text, ANSI escapes, HTML injection markers
 # Complements eval-codediff.sh (which handles invisible Unicode chars)
+# shellcheck source=/dev/null
+source "${BASH_SOURCE[0]%/*}/verdict.sh"
 
 HIDDEN_TEXT_PASSED=true
 HIDDEN_TEXT_REASON=""
@@ -59,14 +61,13 @@ hidden_text_eval() {
     _CFG_HT_HTML_PATTERNS=$(printf '%s' "$_ht" | jq -r '[.html_injection.patterns[]? // empty] | join("\u001e")')
   fi
 
+  local _ht_best=-1
+
   # --- ANSI escape sequences ---
   if [ "$_ht_ansi_enabled" != "false" ]; then
     # Check for literal ESC byte (0x1b) in tool input
     if printf '%s' "$tool_input" | grep -qP '\x1b\[' 2>/dev/null; then
-      HIDDEN_TEXT_PASSED=false
-      HIDDEN_TEXT_DECISION="$_ht_ansi_decision"
-      HIDDEN_TEXT_REASON="[LaneKeep] DENIED by HiddenTextEvaluator (Tier 3, score: 0.9)\nANSI escape sequence detected in content\nThese can hide text from human review while remaining visible to LLMs\nCompliance: CWE-1007"
-      return 1
+      _ht_found "$_ht_ansi_decision" "[LaneKeep] DENIED by HiddenTextEvaluator (Tier 3, score: 0.9)\nANSI escape sequence detected in content\nThese can hide text from human review while remaining visible to LLMs\nCompliance: CWE-1007"
     fi
     # Also check for escaped representations that would produce ANSI codes
     if [ -n "${_CFG_HT_ANSI_PATTERNS:-}" ]; then
@@ -75,10 +76,8 @@ hidden_text_eval() {
       for pattern in "${_ansi_pats[@]}"; do
         [ -z "$pattern" ] && continue
         if printf '%s' "$tool_input" | timeout 1 grep -qP "$pattern" 2>/dev/null; then
-          HIDDEN_TEXT_PASSED=false
-          HIDDEN_TEXT_DECISION="$_ht_ansi_decision"
-          HIDDEN_TEXT_REASON="[LaneKeep] DENIED by HiddenTextEvaluator (Tier 3, score: 0.9)\nANSI escape pattern detected: ${pattern}\nCompliance: CWE-1007"
-          return 1
+          _ht_found "$_ht_ansi_decision" "[LaneKeep] DENIED by HiddenTextEvaluator (Tier 3, score: 0.9)\nANSI escape pattern detected: ${pattern}\nCompliance: CWE-1007"
+          break
         fi
       done
     fi
@@ -92,10 +91,8 @@ hidden_text_eval() {
       for pattern in "${_css_pats[@]}"; do
         [ -z "$pattern" ] && continue
         if printf '%s' "$tool_input" | timeout 1 grep -qiP "$pattern" 2>/dev/null; then
-          HIDDEN_TEXT_PASSED=false
-          HIDDEN_TEXT_DECISION="$_ht_css_decision"
-          HIDDEN_TEXT_REASON="[LaneKeep] DENIED by HiddenTextEvaluator (Tier 3, score: 0.8)\nCSS hidden text pattern detected: ${pattern}\nCSS properties can make text invisible to humans while LLMs still read it\nCompliance: CWE-1007, OWASP A05:2025"
-          return 1
+          _ht_found "$_ht_css_decision" "[LaneKeep] DENIED by HiddenTextEvaluator (Tier 3, score: 0.8)\nCSS hidden text pattern detected: ${pattern}\nCSS properties can make text invisible to humans while LLMs still read it\nCompliance: CWE-1007, OWASP A05:2025"
+          break
         fi
       done
     fi
@@ -109,14 +106,23 @@ hidden_text_eval() {
       for pattern in "${_html_pats[@]}"; do
         [ -z "$pattern" ] && continue
         if printf '%s' "$tool_input" | timeout 1 grep -qiP "$pattern" 2>/dev/null; then
-          HIDDEN_TEXT_PASSED=false
-          HIDDEN_TEXT_DECISION="$_ht_html_decision"
-          HIDDEN_TEXT_REASON="[LaneKeep] DENIED by HiddenTextEvaluator (Tier 3, score: 0.85)\nHTML injection pattern detected: ${pattern}\nHTML elements can carry hidden instructions invisible in rendered output\nCompliance: CWE-1007, CWE-79"
-          return 1
+          _ht_found "$_ht_html_decision" "[LaneKeep] DENIED by HiddenTextEvaluator (Tier 3, score: 0.85)\nHTML injection pattern detected: ${pattern}\nHTML elements can carry hidden instructions invisible in rendered output\nCompliance: CWE-1007, CWE-79"
+          break
         fi
       done
     fi
   fi
 
+  if [ "$_ht_best" -ge 0 ]; then return 1; fi
   return 0
+}
+
+# Keep the strictest of the matches. Args: decision reason
+_ht_found() {
+  verdict::rank "$1"
+  [ "$VERDICT_RANK" -gt "$_ht_best" ] || return 0
+  _ht_best=$VERDICT_RANK
+  HIDDEN_TEXT_PASSED=false
+  HIDDEN_TEXT_DECISION="$1"
+  HIDDEN_TEXT_REASON="$2"
 }

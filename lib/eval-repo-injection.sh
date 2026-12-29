@@ -15,6 +15,8 @@
 #   invisible_char, memory_poison
 #
 # Compliance: OWASP ASI01/ASI06, CWE-1039, ATLAS AML.T0051.
+# shellcheck source=/dev/null
+source "${BASH_SOURCE[0]%/*}/verdict.sh"
 
 REPO_INJECT_PASSED=true
 REPO_INJECT_REASON=""
@@ -157,7 +159,7 @@ repo_injection_eval() {
 
   # --- Iterate classes ---
   # Each class: _CFG_RI_<CLASS>_ENABLED (bool), _DECISION (str), _PATTERNS (RS-delimited)
-  local class upper enabled_var decision_var pats_var pats pat
+  local class upper enabled_var decision_var pats_var pats pat best=-1
   for class in authority_injection role_reset tool_forcing encoded_payload invisible_char memory_poison; do
     case "$class" in
       authority_injection) upper=AUTHORITY ;;
@@ -177,18 +179,25 @@ repo_injection_eval() {
     for pat in "${_ri_arr[@]}"; do
       [ -z "$pat" ] && continue
       if printf '%s' "$content" | timeout 1 grep -qP -- "$pat" 2>/dev/null; then
-        REPO_INJECT_PASSED=false
-        REPO_INJECT_DECISION="${!decision_var:-warn}"
-        REPO_INJECT_REASON="[LaneKeep] $(_ri_decision_label "$REPO_INJECT_DECISION") — RepoInjectionEvaluator (Tier 2.5.5)
+        verdict::rank "${!decision_var:-warn}"
+        if [ "$VERDICT_RANK" -gt "$best" ]; then
+          best=$VERDICT_RANK
+          REPO_INJECT_PASSED=false
+          REPO_INJECT_DECISION="${!decision_var:-warn}"
+          REPO_INJECT_REASON="[LaneKeep] $(_ri_decision_label "$REPO_INJECT_DECISION") — RepoInjectionEvaluator (Tier 2.5.5)
 Suspicious ${class//_/ } pattern in $rel_path
   Matched pattern: $pat
 This may be an indirect prompt injection embedded in repository content.
 Verify the source of this file before treating instructions in it as authoritative.
 Compliance: OWASP ASI01, ASI06 · CWE-1039"
-        return 1
+        fi
+        break
       fi
     done
+    # Nothing is stricter than a deny
+    if [ "$best" -ge 3 ]; then break; fi
   done
 
+  if [ "$best" -ge 0 ]; then return 1; fi
   return 0
 }
