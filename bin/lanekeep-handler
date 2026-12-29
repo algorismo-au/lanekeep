@@ -795,7 +795,8 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
                   r="${_r_ref:-}"
                   d="${_d_ref:-deny}"
                   unset -n _p_ref _r_ref _d_ref
-                  printf '%s\n%s\n%s\n%s\n' "$func" "$p" "$r" "$d"
+                  # One line per field, or the reader below takes a reason as the decision
+                  printf '%s\n%s\n%s\n%s\n' "$func" "$p" "${r//$'\n'/ }" "${d//$'\n'/ }"
                 done
               ) 2>/dev/null || plugin_result="CRASHED"
               ;;
@@ -817,8 +818,8 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
               # Convert JSON response to 4-line format for existing parser
               if [ "$plugin_result" != "CRASHED" ] && [ -n "$plugin_result" ]; then
                 plugin_result=$(printf '%s' "$plugin_result" | jq -r '
-                  (.name // "polyglot"), (if .passed == false then "false" else "true" end),
-                  ((.reason // "") | gsub("\n"; " ")), (.decision // "deny" | tostring)' 2>/dev/null) || plugin_result="CRASHED"
+                  (.name // "polyglot" | tostring | gsub("\n"; " ") | if . == "" then "polyglot" else . end), (if .passed == false then "false" else "true" end),
+                  ((.reason // "") | gsub("\n"; " ")), (.decision // "deny" | tostring | gsub("\n"; " "))' 2>/dev/null) || plugin_result="CRASHED"
               fi
               ;;
           esac

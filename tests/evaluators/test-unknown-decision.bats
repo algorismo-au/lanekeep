@@ -112,3 +112,39 @@ _plugin() {
   _plugin '"warn"'
   _expect ls warn
 }
+
+# Args: decision. A bash plugin whose reason spans two lines.
+_bash_plugin() {
+  _plugin '"warn"'
+  rm "$TEST_TMP/lk/plugins.d/probe.plugin"
+  cat > "$TEST_TMP/lk/plugins.d/probe.plugin.sh" <<PLUGIN
+PROBE_PASSED=true
+PROBE_REASON=""
+PROBE_DECISION="deny"
+probe_eval() {
+  PROBE_PASSED=false
+  PROBE_REASON=\$'first line\\nsecond line'
+  PROBE_DECISION="$1"
+  return 1
+}
+LANEKEEP_PLUGIN_EVALS="\${LANEKEEP_PLUGIN_EVALS:-} probe_eval"
+PLUGIN
+}
+
+@test "unknown decision: a plugin warning with a two-line reason still warns" {
+  _bash_plugin warn
+  _expect ls warn
+  [[ "$output" == *"first line second line"* ]]
+}
+
+@test "unknown decision: a plugin denial with a two-line reason keeps its reason" {
+  _bash_plugin deny
+  _expect ls deny
+  [[ "$output" == *"first line second line"* ]]
+  [[ "$output" != *"Unrecognized"* ]]
+}
+
+@test "unknown decision: a plugin with an empty name still denies" {
+  _plugin '"deny","name":""'
+  _expect ls deny
+}
