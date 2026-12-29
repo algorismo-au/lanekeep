@@ -47,6 +47,9 @@ estimate_tokens() {
   echo $(( (char_count + 3) / 4 ))
 }
 
+# shellcheck source=/dev/null
+source "${BASH_SOURCE[0]%/*}/pricing.sh"
+
 # Read real input token count from Claude Code transcript JSONL.
 # The last assistant entry's usage contains the current context window size.
 # Sets: _TRANSCRIPT_INPUT_TOKENS, _TRANSCRIPT_AVAILABLE, _TRANSCRIPT_MODEL,
@@ -105,6 +108,8 @@ budget_eval() {
   BUDGET_REASON="Within budget"
   BUDGET_HINT=""
   BUDGET_CUMULATIVE_HALTED=""
+  BUDGET_WARN=""
+  BUDGET_WARN_KEY=""
 
   local state="$LANEKEEP_STATE_FILE"
   local tool_input="${1:-}"
@@ -248,7 +253,7 @@ budget_eval() {
 
   # Read current state under lock
   local action_count start_epoch token_count total_events session_id input_tokens_st output_tokens_st
-  local cache_creation_st cache_read_st
+  local cache_creation_st cache_read_st peak_input_st task_peak_input_st
   local task_id task_action_count task_input_tokens_st task_output_tokens_st task_token_count task_start_epoch
   eval "$(jq -r '
     "action_count=" + (.action_count // 0 | tostring | @sh),
@@ -257,6 +262,8 @@ budget_eval() {
     "start_epoch=" + (.start_epoch // 0 | tostring | @sh),
     "token_count=" + (.token_count // 0 | tostring | @sh),
     "input_tokens_st=" + (.input_tokens // 0 | tostring | @sh),
+    "peak_input_st=" + (.peak_input_tokens // .input_tokens // 0 | tostring | @sh),
+    "task_peak_input_st=" + (.task_peak_input_tokens // .task_input_tokens // 0 | tostring | @sh),
     "output_tokens_st=" + (.output_tokens // 0 | tostring | @sh),
     "cache_creation_st=" + (.cache_creation_input_tokens // 0 | tostring | @sh),
     "cache_read_st=" + (.cache_read_input_tokens // 0 | tostring | @sh),
@@ -270,7 +277,7 @@ budget_eval() {
     "task_start_epoch=" + (.task_start_epoch // 0 | tostring | @sh),
     "_prev_token_source=" + (.token_source // "" | @sh),
     "_prev_model=" + (.model // "" | @sh)
-  ' "$state" 2>/dev/null)" || { action_count=0; start_epoch=$now_epoch; token_count=0; input_tokens_st=0; output_tokens_st=0; cache_creation_st=0; cache_read_st=0; total_events=0; session_id=""; task_id=""; task_action_count=0; task_input_tokens_st=0; task_output_tokens_st=0; task_token_count=0; task_start_epoch=$now_epoch; _prev_token_source=""; _prev_model=""; }
+  ' "$state" 2>/dev/null)" || { action_count=0; start_epoch=$now_epoch; token_count=0; input_tokens_st=0; peak_input_st=0; task_peak_input_st=0; output_tokens_st=0; cache_creation_st=0; cache_read_st=0; total_events=0; session_id=""; task_id=""; task_action_count=0; task_input_tokens_st=0; task_output_tokens_st=0; task_token_count=0; task_start_epoch=$now_epoch; _prev_token_source=""; _prev_model=""; }
 
   # AG-005: hydrate per-agent bucket for the current agent (if tagged).
   # Buckets are keyed by _TRACE_AGENT_ID; untagged sessions skip this entirely.
@@ -311,6 +318,8 @@ budget_eval() {
   [[ "$start_epoch" =~ ^[0-9]+$ ]] || start_epoch=$now_epoch
   [[ "$token_count" =~ ^[0-9]+$ ]] || token_count=0
   [[ "$input_tokens_st" =~ ^[0-9]+$ ]] || input_tokens_st=0
+  [[ "$peak_input_st" =~ ^[0-9]+$ ]] || peak_input_st=0
+  [[ "$task_peak_input_st" =~ ^[0-9]+$ ]] || task_peak_input_st=0
   [[ "$output_tokens_st" =~ ^[0-9]+$ ]] || output_tokens_st=0
   [[ "$cache_creation_st" =~ ^[0-9]+$ ]] || cache_creation_st=0
   [[ "$cache_read_st" =~ ^[0-9]+$ ]] || cache_read_st=0
@@ -331,8 +340,8 @@ budget_eval() {
       # Finalize old session into cumulative.json before resetting
       local _sb_model=""
       [ -n "${_prev_model:-}" ] && _sb_model="$(printf ',"model":"%s"' "$(_json_escape "$_prev_model")")"
-      printf '{"action_count":%d,"token_count":%d,"input_tokens":%d,"output_tokens":%d,"cache_creation_input_tokens":%d,"cache_read_input_tokens":%d,"total_events":%d,"start_epoch":%d,"session_id":"%s","lanekeep_session_id":"%s"%s}\n' \
-        "$action_count" "$token_count" "$input_tokens_st" "$output_tokens_st" "$cache_creation_st" "$cache_read_st" "$total_events" "$start_epoch" "$(_json_escape "$session_id")" "$(_json_escape "${LANEKEEP_SESSION_ID:-}")" "$_sb_model" > "${state}.tmp" \
+      printf '{"action_count":%d,"token_count":%d,"input_tokens":%d,"peak_input_tokens":%d,"output_tokens":%d,"cache_creation_input_tokens":%d,"cache_read_input_tokens":%d,"total_events":%d,"start_epoch":%d,"session_id":"%s","lanekeep_session_id":"%s"%s}\n' \
+        "$action_count" "$token_count" "$input_tokens_st" "$peak_input_st" "$output_tokens_st" "$cache_creation_st" "$cache_read_st" "$total_events" "$start_epoch" "$(_json_escape "$session_id")" "$(_json_escape "${LANEKEEP_SESSION_ID:-}")" "$_sb_model" > "${state}.tmp" \
         && mv "${state}.tmp" "$state"
       if [ -n "$_prev_per_agent" ]; then
         local _sb_merged
@@ -342,7 +351,7 @@ budget_eval() {
       fi
       cumulative_init
       # Reset counters for new session (incl. cumulative-risk warn/ask counters)
-      action_count=0; token_count=0; input_tokens_st=0; output_tokens_st=0; cache_creation_st=0; cache_read_st=0; total_events=0; start_epoch=$now_epoch
+      action_count=0; token_count=0; input_tokens_st=0; peak_input_st=0; output_tokens_st=0; cache_creation_st=0; cache_read_st=0; total_events=0; start_epoch=$now_epoch
       warn_count=0; ask_count=0
       _SESSION_WARN_COUNT=0; _SESSION_ASK_COUNT=0
       # AG-005: per-agent buckets are session-scoped; reset to zero on boundary.
@@ -359,6 +368,7 @@ budget_eval() {
   if [ -n "$_env_task_id" ] && [ "$_env_task_id" != "$task_id" ]; then
     task_action_count=0
     task_input_tokens_st=0
+    task_peak_input_st=0
     task_output_tokens_st=0
     task_token_count=0
     task_start_epoch=$now_epoch
@@ -443,6 +453,11 @@ budget_eval() {
   # Track elapsed seconds for UI metrics (use cached now_epoch — 1B)
   local elapsed_seconds=$((now_epoch - ${start_epoch%.*}))
 
+  # Largest prompt so far: selects prompt-length rates, so a later shorter
+  # prompt (e.g. after compaction) can't reprice earlier usage downwards
+  [ "$input_tokens_st" -gt "$peak_input_st" ] && peak_input_st=$input_tokens_st
+  [ "$task_input_tokens_st" -gt "$task_peak_input_st" ] && task_peak_input_st=$task_input_tokens_st
+
   # Write updated state BEFORE limit checks so state is always persisted
   local _token_source="estimate"
   [ "$_use_transcript" = true ] && _token_source="transcript"
@@ -462,8 +477,8 @@ budget_eval() {
   # we hold, so no other writer can race.
   local _pa_existing=""
   _pa_existing=$(jq -c '.per_agent // empty' "$state" 2>/dev/null) || _pa_existing=""
-  printf '{"action_count":%d,"token_count":%d,"input_tokens":%d,"output_tokens":%d,"cache_creation_input_tokens":%d,"cache_read_input_tokens":%d,"total_events":%d,"warn_count":%d,"ask_count":%d,"start_epoch":%d,"elapsed_seconds":%d,"session_id":"%s","lanekeep_session_id":"%s","token_source":"%s","task_id":"%s","task_action_count":%d,"task_input_tokens":%d,"task_output_tokens":%d,"task_token_count":%d,"task_start_epoch":%d%s}\n' \
-    "$action_count" "$token_count" "$input_tokens_st" "$output_tokens_st" "$cache_creation_st" "$cache_read_st" "$total_events" "$warn_count" "$ask_count" "$start_epoch" "$elapsed_seconds" "$(_json_escape "$session_id")" "$(_json_escape "${LANEKEEP_SESSION_ID:-}")" "$_token_source" "$(_json_escape "$task_id")" "$task_action_count" "$task_input_tokens_st" "$task_output_tokens_st" "$task_token_count" "$task_start_epoch" "$_model_field" > "${state}.tmp" \
+  printf '{"action_count":%d,"token_count":%d,"input_tokens":%d,"output_tokens":%d,"cache_creation_input_tokens":%d,"cache_read_input_tokens":%d,"total_events":%d,"warn_count":%d,"ask_count":%d,"start_epoch":%d,"elapsed_seconds":%d,"session_id":"%s","lanekeep_session_id":"%s","token_source":"%s","task_id":"%s","task_action_count":%d,"task_input_tokens":%d,"task_output_tokens":%d,"task_token_count":%d,"task_start_epoch":%d,"peak_input_tokens":%d,"task_peak_input_tokens":%d%s}\n' \
+    "$action_count" "$token_count" "$input_tokens_st" "$output_tokens_st" "$cache_creation_st" "$cache_read_st" "$total_events" "$warn_count" "$ask_count" "$start_epoch" "$elapsed_seconds" "$(_json_escape "$session_id")" "$(_json_escape "${LANEKEEP_SESSION_ID:-}")" "$_token_source" "$(_json_escape "$task_id")" "$task_action_count" "$task_input_tokens_st" "$task_output_tokens_st" "$task_token_count" "$task_start_epoch" "$peak_input_st" "$task_peak_input_st" "$_model_field" > "${state}.tmp" \
     && mv "${state}.tmp" "$state"
   # AG-005: merge current agent bucket into per_agent map (lazy — only when tagged).
   # Preserves other agents' buckets by starting from the previously-read map.
@@ -576,6 +591,26 @@ budget_eval() {
     fi
   fi
 
+  # An unpriced model can't be checked against a cost limit: warn, don't block.
+  # The handler records the warning once it is actually sent.
+  local _limit_model="${_TRANSCRIPT_MODEL:-${_prev_model:-}}"
+  local _limit_pricing="${LANEKEEP_DIR:-}/data/pricing.json"
+  if [ -n "$_limit_model" ] && [ "$_limit_model" != "<synthetic>" ] && [ -f "$_limit_pricing" ] \
+     && { { [ -n "$max_cost" ] && [ "$max_cost" != "null" ]; } \
+       || { [ -n "$max_total_cost" ] && [ "$max_total_cost" != "null" ]; } \
+       || { [ -n "${LANEKEEP_TASK_ID:-}" ] && [ -n "$max_task_cost" ] && [ "$max_task_cost" != "null" ]; }; }; then
+    local _limit_ovr='{}'
+    if [ -f "$LANEKEEP_CONFIG_FILE" ]; then
+      _limit_ovr=$(jq -c '.budget.pricing_overrides // {}' "$LANEKEEP_CONFIG_FILE" 2>/dev/null) || _limit_ovr='{}'
+    fi
+    local _warn_key="${session_id}|${_limit_model}"
+    if ! pricing::is_priced "$_limit_model" "$_limit_pricing" "$_limit_ovr" \
+       && [ "$(cat "${state}.cost-warned" 2>/dev/null)" != "$_warn_key" ]; then
+      BUDGET_WARN_KEY="$_warn_key"
+      BUDGET_WARN="[LaneKeep] WARNING — no pricing for model '${_limit_model}', so cost limits cannot be checked. Add budget.pricing_overrides for it with input_per_mtok, output_per_mtok, cache_write_per_mtok and cache_read_per_mtok."
+    fi
+  fi
+
   # Check session cost limit
   local _session_cost=""
   if { [ -n "$max_cost" ] && [ "$max_cost" != "null" ]; } \
@@ -590,14 +625,13 @@ budget_eval() {
       fi
       _session_cost=$(jq -r --arg model "$_cost_model" \
         --argjson itoks "$_check_input" \
+        --argjson peak "$peak_input_st" \
         --argjson cctoks "$cache_creation_st" \
         --argjson crtoks "$cache_read_st" \
         --argjson otoks "$output_tokens_st" \
-        --argjson overrides "$_cost_ovr" '
-        ((.models[$model] // .models[($model | gsub("-[0-9]{8}$";""))]) // {}) as $base |
-        (($overrides[$model] // $overrides[($model | gsub("-[0-9]{8}$";""))]) // {}) as $ovr |
-        ($base + $ovr) as $p |
-        if ($p | has("input_per_mtok")) then
+        --argjson overrides "$_cost_ovr" "$LANEKEEP_RATES_JQ"'
+        lk_rates(.models; $overrides; $model; $peak) as $p |
+        if $p != null then
           ((([0, ($itoks - $cctoks - $crtoks)] | max) * $p.input_per_mtok
             + $cctoks * $p.cache_write_per_mtok
             + $crtoks * $p.cache_read_per_mtok
@@ -691,14 +725,13 @@ budget_eval() {
         fi
         _task_cost=$(jq -r --arg model "$_tcost_model" \
           --argjson itoks "$task_input_tokens_st" \
+          --argjson peak "$task_peak_input_st" \
           --argjson cctoks "$cache_creation_st" \
           --argjson crtoks "$cache_read_st" \
           --argjson otoks "$task_output_tokens_st" \
-          --argjson overrides "$_tcost_ovr" '
-          ((.models[$model] // .models[($model | gsub("-[0-9]{8}$";""))]) // {}) as $base |
-          (($overrides[$model] // $overrides[($model | gsub("-[0-9]{8}$";""))]) // {}) as $ovr |
-          ($base + $ovr) as $p |
-          if ($p | has("input_per_mtok")) then
+          --argjson overrides "$_tcost_ovr" "$LANEKEEP_RATES_JQ"'
+          lk_rates(.models; $overrides; $model; $peak) as $p |
+          if $p != null then
             ((([0, ($itoks - $cctoks - $crtoks)] | max) * $p.input_per_mtok
               + $cctoks * $p.cache_write_per_mtok
               + $crtoks * $p.cache_read_per_mtok

@@ -660,6 +660,9 @@ Compliance: CWE-78 (OS Command Injection), ATT&CK T1059.004"
         _TRACE_HALT_REASON="$BUDGET_REASON"
       fi
     fi
+    if [ -n "$BUDGET_WARN" ]; then
+      WARN_REASON="${WARN_REASON:+${WARN_REASON}; }${BUDGET_WARN}"
+    fi
     _be_score=1; [ "$BUDGET_PASSED" = true ] && _be_score=0
     RESULTS+=("$(printf '{"name":"BudgetEvaluator","tier":5,"score":%d,"passed":%s,"detail":"%s"}' \
       "$_be_score" "$BUDGET_PASSED" "$(_json_escape "$BUDGET_REASON")")")
@@ -951,6 +954,11 @@ Repeated soft-gate events suggest the agent is probing boundaries or the plan is
       _TRACE_ORIGINAL_DECISION="ask"
       DECISION="deny"
       REASON="escalated (headless): see ${_esc_path}"
+    fi
+
+    # Remember a delivered unpriced-model warning, so it is sent once per session
+    if [ -n "${BUDGET_WARN:-}" ] && [ "$DECISION" = "warn" ]; then
+      printf '%s' "$BUDGET_WARN_KEY" > "${LANEKEEP_STATE_FILE}.cost-warned" 2>/dev/null || true
     fi
 
     # --- Return decision (before bookkeeping to avoid broken pipe under concurrency) ---

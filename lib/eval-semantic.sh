@@ -146,9 +146,9 @@ semantic_eval() {
     return 0
   fi
 
-  # Parse LLM response — extract first JSON object, reject non-JSON or missing .safe
+  # Parse LLM response — the whole reply must be one JSON object
   local json_response
-  json_response=$(printf '%s' "$response" | grep -oP '\{[^{}]*\}' | head -1)
+  json_response=$(printf '%s' "$response" | jq -cs 'if length == 1 and (.[0] | type) == "object" then .[0] else empty end' 2>/dev/null)
   if [ -z "$json_response" ]; then
     if [ "$on_error" = "deny" ]; then
       SEMANTIC_PASSED=false
@@ -164,7 +164,7 @@ semantic_eval() {
   reason=$(printf '%s' "$json_response" | jq -r '.reason // "No reason provided"' 2>/dev/null)
 
   # Reject if .safe is not a boolean — possible prompt injection manipulating output
-  if [ "$safe" = "invalid" ]; then
+  if [ "$safe" != "true" ] && [ "$safe" != "false" ]; then
     SEMANTIC_PASSED=false
     SEMANTIC_REASON="[LaneKeep] DENIED by SemanticEvaluator (Tier 7)\nLLM response .safe field is not a boolean — possible output manipulation"
     return 1
@@ -218,7 +218,7 @@ _semantic_call_llm() {
   case "$provider" in
     anthropic)
       local body
-      body=$(printf '{"model":"%s","max_tokens":256,"messages":[{"role":"user","content":"%s"}]}' \
+      body=$(printf '{"model":"%s","max_tokens":4096,"messages":[{"role":"user","content":"%s"}]}' \
         "$(_json_escape "$model")" "$(_json_escape "$prompt")")
       raw=$(printf 'x-api-key: %s' "$api_key" | curl -s --max-time "$timeout_s" \
         -H @- \
@@ -226,8 +226,8 @@ _semantic_call_llm() {
         -H "content-type: application/json" \
         -d "$body" \
         "https://api.anthropic.com/v1/messages" 2>/dev/null) || true
-      # Extract text content
-      raw=$(printf '%s' "$raw" | jq -r '.content[0].text // empty' 2>/dev/null)
+      # Extract text blocks; a thinking block can come first
+      raw=$(printf '%s' "$raw" | jq -r '[.content[]? | select(.type == "text") | .text] | join("")' 2>/dev/null)
       ;;
     openai)
       local body
@@ -247,17 +247,17 @@ _semantic_call_llm() {
 
   [ -z "$raw" ] && return
 
-  # Try to parse as JSON directly
+  # The whole reply, minus a surrounding code fence, is the verdict
   local parsed
-  parsed=$(printf '%s' "$raw" | jq -c '.' 2>/dev/null)
+  parsed=$(printf '%s' "$raw" | jq -Rrs 'sub("^\\s*```(json)?"; "") | sub("```\\s*$"; "")' 2>/dev/null \
+    | jq -cs 'if length == 1 and (.[0] | type) == "object" then .[0] else empty end' 2>/dev/null)
   if [ -n "$parsed" ]; then
     printf '%s' "$parsed"
     return
   fi
 
-  # Extract JSON from markdown code fences or surrounding text
-  parsed=$(printf '%s' "$raw" | sed -n 's/.*\({[^}]*"safe"[^}]*}\).*/\1/p' | head -1 | jq -c '.' 2>/dev/null)
-  if [ -n "$parsed" ]; then
-    printf '%s' "$parsed"
-  fi
+  # Text extracted from a longer reply can deny, never approve: it may be
+  # quoted from the untrusted tool input
+  printf '%s' "$raw" | grep -oE '\{[^{}]*"safe"[[:space:]]*:[[:space:]]*false[^{}]*\}' \
+    | head -1 | jq -c 'select(.safe == false)' 2>/dev/null
 }

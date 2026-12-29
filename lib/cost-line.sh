@@ -81,6 +81,7 @@ cost_line::_read_state() {
   jq -r '
     "model=" + (.model // "" | @sh),
     "itoks=" + (.input_tokens // 0 | tostring | @sh),
+    "peak=" + (.peak_input_tokens // .input_tokens // 0 | tostring | @sh),
     "otoks=" + (.output_tokens // 0 | tostring | @sh),
     "cctoks=" + (.cache_creation_input_tokens // 0 | tostring | @sh),
     "crtoks=" + (.cache_read_input_tokens // 0 | tostring | @sh),
@@ -104,13 +105,14 @@ cost_line::_load_current() {
 
   CUR_HAS=false
   CUR_MODEL="" CUR_SESSION_ID="" CUR_TASK_ID=""
-  CUR_COST=0 CUR_SAVINGS=0 CUR_DURATION=0
+  CUR_COST=0 CUR_SAVINGS=0 CUR_DURATION=0 CUR_UNPRICED=false
 
   local _s
   _s=$(cost_line::_read_state "$state_file") || return 0
-  local model="" itoks=0 otoks=0 cctoks=0 crtoks=0 start_epoch=0 session_id="" task_id=""
+  local model="" itoks=0 peak=0 otoks=0 cctoks=0 crtoks=0 start_epoch=0 session_id="" task_id=""
   eval "$_s" || return 0
   [[ "$itoks" =~ ^[0-9]+$ ]] || itoks=0
+  [[ "$peak" =~ ^[0-9]+$ ]] || peak=0
   [[ "$otoks" =~ ^[0-9]+$ ]] || otoks=0
   [[ "$cctoks" =~ ^[0-9]+$ ]] || cctoks=0
   [[ "$crtoks" =~ ^[0-9]+$ ]] || crtoks=0
@@ -125,12 +127,13 @@ cost_line::_load_current() {
   fi
   CUR_HAS=true
 
-  local session_cost=0 session_savings=0
+  local session_cost=0 session_savings=0 session_unpriced=false
   eval "$(cumulative::_calc_cost_jq \
     "$model" "$itoks" "$cctoks" "$crtoks" "$otoks" \
-    "$pricing_file" "$config_file")" || true
+    "$pricing_file" "$config_file" "$peak")" || true
   CUR_COST="$session_cost"
   CUR_SAVINGS="$session_savings"
+  CUR_UNPRICED="$session_unpriced"
 
   local now
   now=$(date +%s)
@@ -148,13 +151,14 @@ cost_line::_load_current() {
 # Returns 0 if included, 1 if filtered out or unreadable.
 cost_line::_ingest_summary() {
   local f="$1"
-  local sum_cost=0 sum_savings=0 sum_dur=0 sum_model="" sum_task=""
+  local sum_cost=0 sum_savings=0 sum_dur=0 sum_model="" sum_task="" sum_unpriced=false
   eval "$(jq -r '
     "sum_cost=" + (.cost // 0 | tostring | @sh),
     "sum_savings=" + (.cache_savings // 0 | tostring | @sh),
     "sum_dur=" + (.duration_seconds // 0 | tostring | @sh),
     "sum_model=" + (.model // "" | @sh),
-    "sum_task=" + (.task_id // "" | @sh)
+    "sum_task=" + (.task_id // "" | @sh),
+    "sum_unpriced=" + (.cost_unknown == true | tostring)
   ' "$f" 2>/dev/null)" || return 1
 
   if [ -n "${TARGET_TASK_ID:-}" ] && [ "$sum_task" != "$TARGET_TASK_ID" ]; then
@@ -164,6 +168,7 @@ cost_line::_ingest_summary() {
   AGG_COST=$(cost_line::_addf "$AGG_COST" "$sum_cost")
   AGG_SAVINGS=$(cost_line::_addf "$AGG_SAVINGS" "$sum_savings")
   AGG_DURATION=$((AGG_DURATION + sum_dur))
+  [ "$sum_unpriced" = "true" ] && AGG_UNPRICED=$((AGG_UNPRICED + 1))
   AGG_ATTEMPTS=$((AGG_ATTEMPTS + 1))
   [ -n "$sum_model" ] && printf '%s\n' "$sum_model" >> "$AGG_MODELS_FILE"
   return 0
@@ -181,7 +186,7 @@ cost_line::_compute() {
   cost_line::_load_current "$state_file" "$pricing_file" "$config_file"
 
   # Initialize accumulators
-  AGG_COST=0 AGG_SAVINGS=0 AGG_DURATION=0 AGG_ATTEMPTS=0
+  AGG_COST=0 AGG_SAVINGS=0 AGG_DURATION=0 AGG_ATTEMPTS=0 AGG_UNPRICED=0
   AGG_MODELS_FILE=$(mktemp)
   TARGET_TASK_ID=""
 
@@ -238,6 +243,7 @@ cost_line::_compute() {
     AGG_COST=$(cost_line::_addf "$AGG_COST" "$CUR_COST")
     AGG_SAVINGS=$(cost_line::_addf "$AGG_SAVINGS" "$CUR_SAVINGS")
     AGG_DURATION=$((AGG_DURATION + CUR_DURATION))
+    [ "$CUR_UNPRICED" = "true" ] && AGG_UNPRICED=$((AGG_UNPRICED + 1))
     AGG_ATTEMPTS=$((AGG_ATTEMPTS + 1))
     [ -n "$CUR_MODEL" ] && printf '%s\n' "$CUR_MODEL" >> "$AGG_MODELS_FILE"
   fi
@@ -253,6 +259,7 @@ cost_line::_compute() {
 
   CL_COST="$AGG_COST"
   CL_SAVINGS="$AGG_SAVINGS"
+  CL_UNPRICED="$AGG_UNPRICED"
   CL_ATTEMPTS="$AGG_ATTEMPTS"
   CL_DURATION="$AGG_DURATION"
   CL_MODELS_NORMALIZED="$models_normalized"
@@ -285,6 +292,14 @@ cost_line::emit_cost_line() {
 
   local out
   out=$(cost_line::_fmt_cost "$CL_COST")
+  if [ "$CL_UNPRICED" -gt 0 ]; then
+    # Nothing priced: unknown. Some priced: the total is a lower bound.
+    if awk -v c="$CL_COST" 'BEGIN { exit !(c+0 == 0) }'; then
+      out="unknown"
+    else
+      out="$out (incomplete)"
+    fi
+  fi
 
   # Savings segment — opt-in, omitted when zero
   if [ "$with_savings" = "1" ] && awk -v s="$CL_SAVINGS" 'BEGIN { exit !(s+0 > 0) }'; then
@@ -336,6 +351,9 @@ cost_line::emit_json() {
     --argjson attempts "$CL_ATTEMPTS" \
     --argjson duration "$CL_DURATION" \
     --argjson models "$models_json" \
+    --argjson unpriced "$CL_UNPRICED" \
     '{scope:$scope, id:$id, cost:(($cost|tonumber)+0), cache_savings:(($cache_savings|tonumber)+0),
-      attempts:$attempts, duration_seconds:$duration, models:$models}'
+      attempts:$attempts, duration_seconds:$duration, models:$models,
+      cost_incomplete:($unpriced > 0)}
+     | if .cost_incomplete and .cost == 0 then .cost = null else . end'
 }

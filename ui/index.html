@@ -1326,13 +1326,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, td input:focu
       <div class="settings-row" id="set-semantic-model-row" style="display:none;">
         <span class="settings-label">Semantic model</span>
         <select class="settings-select" id="set-semantic-model">
-          <option value="claude-opus-5-5">claude-opus-5-5</option>
+          <option value="claude-opus-5-6">claude-opus-5-6</option>
+          <option value="claude-fable-5-2">claude-fable-5-2</option>
           <option value="claude-fable-5-1">claude-fable-5-1</option>
           <option value="claude-fable-5">claude-fable-5</option>
-          <option value="claude-opus-5">claude-opus-5</option>
-          <option value="claude-sonnet-5-5">claude-sonnet-5-5</option>
-          <option value="claude-sonnet-5">claude-sonnet-5</option>
-          <option value="claude-haiku-4-5-20251001">claude-haiku-4-5</option>
+          <option value="claude-sonnet-5-6">claude-sonnet-5-6</option>
+          <option value="claude-haiku-5-5">claude-haiku-5-5</option>
         </select>
       </div>
     </div>
@@ -1803,6 +1802,11 @@ function fmtCost(v) {
   if (v < 0.10) return '$' + v.toFixed(4);
   return '$' + v.toFixed(2);
 }
+// A model without pricing is 'unknown', not $0.00; a partial total is marked
+function fmtCostFlag(v, unknown, incomplete) {
+  if (unknown || (incomplete && !v)) return 'unknown';
+  return fmtCost(v) + (incomplete ? ' (incomplete)' : '');
+}
 function fmtSize(bytes) {
   if (bytes >= 1048576) return (bytes / 1048576).toFixed(1).replace(/\.0$/, '') + ' MB';
   if (bytes >= 1024) return (bytes / 1024).toFixed(1).replace(/\.0$/, '') + ' KB';
@@ -2101,7 +2105,7 @@ function renderActivityLeftWidgets(statusData) {
   var inTokPct = b.max_input_tokens > 0 ? Math.min(100, Math.round((b.input_tokens || 0) / b.max_input_tokens * 100)) : 0;
   var outTokPct = b.max_output_tokens > 0 ? Math.min(100, Math.round((b.output_tokens || 0) / b.max_output_tokens * 100)) : 0;
   function meterCls(pct) { return pct >= 90 ? 'danger' : pct >= 70 ? 'warn' : ''; }
-  var costStr = fmtCost(b.cost || 0);
+  var costStr = fmtCostFlag(b.cost || 0, b.cost_unknown);
   var inTokBar = b.max_input_tokens > 0
     ? '<div class="aw-meter-track"><div class="aw-meter-fill ' + meterCls(inTokPct) + '" style="width:' + inTokPct + '%"></div></div>'
     : '';
@@ -2627,7 +2631,7 @@ async function loadGovernance() {
     const sessCacheSavings = b.cache_savings || 0;
     // Note: innerHTML is safe here — all interpolated values come from numeric API fields via fmtTokens/esc/toFixed
     document.getElementById('gov-budget-session').innerHTML = `<h3>Budget Progress - Session</h3>
-      <div class="gov-row"><span class="gov-label">Cost</span><span class="gov-value">${fmtCost(sessCost)}${sessCacheSavings > 0 ? ' <span style="font-size:11px;color:var(--text-muted)">(saved ' + fmtCost(sessCacheSavings) + ' via caching)</span>' : ''}</span></div>
+      <div class="gov-row"><span class="gov-label">Cost</span><span class="gov-value">${fmtCostFlag(sessCost, b.cost_unknown)}${sessCacheSavings > 0 ? ' <span style="font-size:11px;color:var(--text-muted)">(saved ' + fmtCost(sessCacheSavings) + ' via caching)</span>' : ''}</span></div>
       <div class="gov-row" style="margin-top:8px"><span class="gov-label">Actions</span><span class="gov-value">${fmtNum(b.actions ?? 0)} / ${b.max_actions ? fmtNum(b.max_actions) : '?'}</span></div>
       <div class="gov-progress"><div class="gov-progress-bar ${barClass(sessActPct)}" style="width:${sessActPct}%"></div></div>
       <div class="gov-row" style="margin-top:8px"><span class="gov-label">Tokens (Input)</span><span class="gov-value">${fmtTokens(b.input_tokens || 0)} / ${sessInTokLabel}</span></div>
@@ -2680,7 +2684,7 @@ async function loadGovernance() {
     const atCacheSavings = cum.total_cache_savings || 0;
     // Note: innerHTML is safe here — all interpolated values come from numeric API fields via fmtTokens/esc/toFixed
     document.getElementById('gov-budget-alltime').innerHTML = `<h3>Budget Progress - All-Time</h3>
-      <div class="gov-row"><span class="gov-label">Cost</span><span class="gov-value">${fmtCost(atCost)}${atCacheSavings > 0 ? ' <span style="font-size:11px;color:var(--text-muted)">(saved ' + fmtCost(atCacheSavings) + ' via caching)</span>' : ''}</span></div>
+      <div class="gov-row"><span class="gov-label">Cost</span><span class="gov-value">${fmtCostFlag(atCost, false, cum.cost_incomplete)}${atCacheSavings > 0 ? ' <span style="font-size:11px;color:var(--text-muted)">(saved ' + fmtCost(atCacheSavings) + ' via caching)</span>' : ''}</span></div>
       <div class="gov-row" style="margin-top:8px"><span class="gov-label">Actions</span><span class="gov-value">${fmtNum(cum.total_actions || 0)} / ${atActLabel}</span></div>
       ${atActBar}
       <div class="gov-row" style="margin-top:8px"><span class="gov-label">Tokens (Input)</span><span class="gov-value">${fmtTokens(cum.total_input_tokens || 0)} / ${atInTokLabel}</span></div>
@@ -3893,7 +3897,7 @@ function _renderCostRankingList(entries, title) {
   const maxCost = entries[0].cost || 1e-9;
   const allItems = entries.map(e => {
     const pct = Math.round(e.cost / maxCost * 100);
-    const costStr = fmtCost(e.cost);
+    const costStr = fmtCostFlag(e.cost, e.cost_unknown);
     const previewText = e.preview.length >= 120 ? e.preview.slice(0, 117) + '...' : e.preview;
     return `<div class="ranked-item">
       <div style="display:flex;gap:8px;align-items:baseline;min-width:0">
@@ -4103,7 +4107,7 @@ function renderTrendCharts(data) {
       + '<div class="trend-row-divider"></div>'
       + '<div class="trend-card"><h4>Token Usage (Est)</h4><div style="font-size:14px;padding:12px 0">'
         + '<span style="color:var(--color-evaluator)">In: ' + fmtTokens(b.tokens_in || 0) + '</span> · <span style="color:var(--color-ask)">Out: ' + fmtTokens(b.tokens_out || 0) + '</span></div></div>'
-      + '<div class="trend-card"><h4>Cost (Est)</h4><div style="font-size:28px;font-weight:700;padding:12px 0">' + fmtCost(b.cost || 0) + '</div></div>'
+      + '<div class="trend-card"><h4>Cost (Est)</h4><div style="font-size:28px;font-weight:700;padding:12px 0">' + fmtCostFlag(b.cost || 0, b.cost_unknown) + '</div></div>'
       + '<div class="trend-card"><h4>Burn Rate (Est)</h4><div style="font-size:14px;padding:12px 0;color:var(--text-secondary)">Insufficient data</div></div>'
       + '</div></div>';
   }
@@ -4248,14 +4252,15 @@ function renderTrendCharts(data) {
   const costVals = buckets.map(b => b.cost || 0);
   const costLine = svgPath(costVals, W, H);
   const costArea = svgArea(costVals, W, H);
-  const costTips = svgTooltips(buckets.map(b => b.t + ': ' + fmtCost(b.cost || 0) + ' (total: ' + fmtCost(b.cost_cumulative || 0) + ')'), W, H, buckets.length);
+  const costUnknown = buckets.some(b => b.cost_unknown);
+  const costTips = svgTooltips(buckets.map(b => b.t + ': ' + fmtCostFlag(b.cost || 0, costUnknown) + ' (total: ' + fmtCostFlag(b.cost_cumulative || 0, costUnknown) + ')'), W, H, buckets.length);
   const costSvg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
     <path d="${costArea}" fill="var(--color-warn)" opacity="0.12"/>
     <path d="${costLine}" fill="none" stroke="var(--color-warn)" stroke-width="1.5"/>
     ${costTips}
   </svg>`;
   const costSum = costVals.reduce((s, v) => s + v, 0);
-  const costMetric = '<div class="trend-metric">Total: ' + fmtCost(costSum) + '</div>';
+  const costMetric = '<div class="trend-metric">Total: ' + fmtCostFlag(costSum, costUnknown) + '</div>';
 
   // --- Burn Rate (cost projected to daily / weekly) ---
   // Compute span in seconds from granularity
@@ -4268,13 +4273,13 @@ function renderTrendCharts(data) {
   const burnVals = buckets.map(b => granSpan > 0 ? ((b.cost || 0) / granSpan) * 86400 : 0);
   const burnLine = svgPath(burnVals, W, H);
   const burnArea = svgArea(burnVals, W, H);
-  const burnTips = svgTooltips(buckets.map((b, i) => b.t + ': ' + fmtCost(burnVals[i]) + '/day'), W, H, buckets.length);
+  const burnTips = svgTooltips(buckets.map((b, i) => b.t + ': ' + fmtCostFlag(burnVals[i], costUnknown) + '/day'), W, H, buckets.length);
   const burnSvg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
     <path d="${burnArea}" fill="var(--color-pii)" opacity="0.1"/>
     <path d="${burnLine}" fill="none" stroke="var(--color-pii)" stroke-width="1.5"/>
     ${burnTips}
   </svg>`;
-  const burnMetric = '<div class="trend-metric">' + fmtCost(dailyRate) + '/day · ' + fmtCost(weeklyRate) + '/wk · ' + fmtCost(monthlyRate) + '/mo</div>';
+  const burnMetric = '<div class="trend-metric">' + (costUnknown ? 'unknown' : fmtCost(dailyRate) + '/day · ' + fmtCost(weeklyRate) + '/wk · ' + fmtCost(monthlyRate) + '/mo') + '</div>';
 
   const first = buckets[0].t, last = buckets[buckets.length - 1].t;
   const labels = '<div class="trend-labels"><span>' + esc(first) + '</span><span>' + esc(last) + '</span></div>';
@@ -6073,7 +6078,7 @@ async function loadSettings() {
       budget: Object.assign({}, cfg.budget || {}),
       trace: Object.assign({ retention_days: 365, max_sessions: 5000 }, cfg.trace || {}),
       autoformat: Object.assign({ enabled: true }, cfg.autoformat || {}),
-      evaluators_semantic: Object.assign({ enabled: false, model: 'claude-opus-5-5' }, (cfg.evaluators && cfg.evaluators.semantic) || {}),
+      evaluators_semantic: Object.assign({ enabled: false, model: 'claude-haiku-5-5' }, (cfg.evaluators && cfg.evaluators.semantic) || {}),
       evaluators_input_pii: Object.assign({ enabled: true, on_detect: 'ask', pii_patterns: [] }, (cfg.evaluators && cfg.evaluators.input_pii) || {}),
       evaluators_context_budget: Object.assign({ enabled: false, decision: 'ask' }, (cfg.evaluators && cfg.evaluators.context_budget) || {}),
       evaluators_multi_session: Object.assign({ enabled: false, deny_rate_threshold: 5, tool_deny_threshold: 100, cost_warn_percent: 80, min_sessions: 3 }, (cfg.evaluators && cfg.evaluators.multi_session) || {}),
@@ -6160,7 +6165,11 @@ function renderSettings() {
   document.getElementById('set-trace-max_sessions').value = settingsData.trace.max_sessions || 5000;
   document.getElementById('set-autoformat-enabled').checked = settingsData.autoformat.enabled !== false;
   document.getElementById('set-semantic-enabled').checked = settingsData.evaluators_semantic.enabled === true;
-  document.getElementById('set-semantic-model').value = settingsData.evaluators_semantic.model || 'claude-opus-5-5';
+  const semSelect = document.getElementById('set-semantic-model');
+  const semModel = settingsData.evaluators_semantic.model || 'claude-haiku-5-5';
+  // Keep a configured model that isn't listed, so saving doesn't blank it
+  if (![...semSelect.options].some(o => o.value === semModel)) semSelect.add(new Option(semModel, semModel));
+  semSelect.value = semModel;
   toggleSemanticModel();
   const pii = settingsData.evaluators_input_pii;
   document.getElementById('set-pii-enabled').checked = pii.enabled !== false;

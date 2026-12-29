@@ -130,7 +130,7 @@ teardown() {
   [ "$input_before" -eq 2815 ]
 
   # Append a new assistant entry with larger context
-  printf '{"type":"assistant","message":{"model":"claude-opus-4-6","role":"assistant","content":[{"type":"text","text":"More"}],"usage":{"input_tokens":100,"cache_creation_input_tokens":1000,"cache_read_input_tokens":5000,"output_tokens":200}},"sessionId":"test-session","uuid":"a3","timestamp":"2026-03-20T00:00:04.000Z"}\n' \
+  printf '{"type":"assistant","message":{"model":"claude-opus-5-6","role":"assistant","content":[{"type":"text","text":"More"}],"usage":{"input_tokens":100,"cache_creation_input_tokens":1000,"cache_read_input_tokens":5000,"output_tokens":200}},"sessionId":"test-session","uuid":"a3","timestamp":"2026-03-20T00:00:04.000Z"}\n' \
     >> "$TEST_TRANSCRIPT"
 
   # Second call should pick up new context size: 100+1000+5000 = 6100
@@ -167,7 +167,7 @@ teardown() {
     | "$LANEKEEP_DIR/bin/lanekeep-handler" > /dev/null
 
   # Append entry with different cache values
-  printf '{"type":"assistant","message":{"model":"claude-opus-4-6","role":"assistant","content":[{"type":"text","text":"More"}],"usage":{"input_tokens":100,"cache_creation_input_tokens":1500,"cache_read_input_tokens":3000,"output_tokens":200}},"sessionId":"test-session","uuid":"a3","timestamp":"2026-03-20T00:00:04.000Z"}\n' \
+  printf '{"type":"assistant","message":{"model":"claude-opus-5-6","role":"assistant","content":[{"type":"text","text":"More"}],"usage":{"input_tokens":100,"cache_creation_input_tokens":1500,"cache_read_input_tokens":3000,"output_tokens":200}},"sessionId":"test-session","uuid":"a3","timestamp":"2026-03-20T00:00:04.000Z"}\n' \
     >> "$TEST_TRANSCRIPT"
 
   echo "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"y\"},\"session_id\":\"test-transcript\",\"transcript_path\":\"$TEST_TRANSCRIPT\"}" \
@@ -206,7 +206,7 @@ teardown() {
   token_source_pre=$(jq -r '.token_source' "$LANEKEEP_STATE_FILE")
   model_pre=$(jq -r '.model' "$LANEKEEP_STATE_FILE")
   [ "$token_source_pre" = "transcript" ]
-  [ "$model_pre" = "claude-opus-4-6" ]
+  [ "$model_pre" = "claude-opus-5-6" ]
 
   # PostToolUse: skips transcript read — should preserve token_source and model
   echo "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"x\"},\"hook_event_name\":\"PostToolUse\",\"tool_response\":{\"output\":\"result\"},\"session_id\":\"test-transcript\",\"transcript_path\":\"$TEST_TRANSCRIPT\"}" \
@@ -215,5 +215,5 @@ teardown() {
   token_source_post=$(jq -r '.token_source' "$LANEKEEP_STATE_FILE")
   model_post=$(jq -r '.model' "$LANEKEEP_STATE_FILE")
   [ "$token_source_post" = "transcript" ]
-  [ "$model_post" = "claude-opus-4-6" ]
+  [ "$model_post" = "claude-opus-5-6" ]
 }

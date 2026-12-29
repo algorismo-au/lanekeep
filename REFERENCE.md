@@ -470,7 +470,7 @@ fallback. TaskSpec constrains tools and budget; immutable after startup.
 | `cache_read_input_tokens` | Tokens served from prompt cache this turn |
 | `token_count` | `input_tokens + output_tokens` |
 | `token_source` | `"transcript"` or `"estimate"` |
-| `model` | Model name from transcript (e.g. `claude-opus-4-6`) |
+| `model` | Model name from transcript (e.g. `claude-opus-5-6`) |
 | `task_id` | Current `LANEKEEP_TASK_ID` env value (empty when scope unused) |
 | `task_action_count` | Actions since last `task_id` change |
 | `task_input_tokens` | Input tokens (transcript snapshot or estimated) since last `task_id` change |
@@ -840,7 +840,7 @@ beyond pattern matching. The goal is read from [TaskSpec](#budget--taskspec)
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `evaluators.semantic.enabled` | bool | `false` | Enable LLM-based evaluation |
-| `evaluators.semantic.model` | string | `claude-haiku-4-5-20251001` | Claude model |
+| `evaluators.semantic.model` | string | `claude-haiku-5-5` | Claude model |
 | `evaluators.semantic.tools` | array | `["Bash","Write","Edit"]` | Tools to evaluate |
 | `evaluators.semantic.provider` | string | `"anthropic"` | LLM provider |
 | `evaluators.semantic.api_key_env` | string | `"ANTHROPIC_API_KEY"` | Env var for API key |
@@ -1165,7 +1165,7 @@ lanekeep demo                # Run demo
 lanekeep trace [--follow]    # View / live tail audit log
 lanekeep trace clear --older-than 7d
 lanekeep trace --summary cost-line [--with-savings]   # One-line cost summary for PR bodies:
-                                                      #   $0.43 · 2 attempts · 14 min · sonnet-4.6
+                                                      #   $0.43 · 2 attempts · 14 min · sonnet-5.6
 lanekeep trace --summary json                          # Structured equivalent (cost, attempts,
                                                       # duration_seconds, cache_savings, models[])
                                                       # Scope: --task <id> | --session <id>
@@ -1194,6 +1194,17 @@ lanekeep-scan <dir>          # Scan plugins for issues
 lanekeep-parse-spec <file>   # Parse PRP markdown to TaskSpec
 lanekeep-parse-plan <file>   # Parse IMPLEMENTATION_PLAN.json to TaskSpec (stdout: TaskSpec, stderr: task id)
 ```
+
+A model with no rates shows as `unknown` cost, and a total that includes one is
+marked `(incomplete)`; in JSON, `cost_incomplete` is `true` and `cost` is `null`
+when nothing could be priced. While a cost limit is set, an unpriced model
+produces one warning per session and is not blocked. To price it, set all of
+`input_per_mtok`, `output_per_mtok`, `cache_write_per_mtok` and
+`cache_read_per_mtok` under `budget.pricing_overrides.<model>`.
+
+`claude-haiku-5-5` is priced by prompt length, with a higher rate over 100,000
+tokens. Once a session or task has had a prompt over that size, its cost uses
+the higher rate. An override replaces both rates.
 
 ### Static Settings Audit — `lanekeep audit-settings`
 

@@ -283,26 +283,26 @@ class ServerAPITestCase(unittest.TestCase):
     # ── Context window tests ──
 
     def test_context_window_known_model(self):
-        """Known model (claude-opus-4-6) returns 1M context window."""
+        """Known model (claude-opus-5-6) returns 1M context window."""
         state_path = self.project_dir / '.lanekeep' / 'state.json'
         state_path.parent.mkdir(parents=True, exist_ok=True)
         state_path.write_text(json.dumps({
             'action_count': 5, 'token_count': 100000, 'input_tokens': 100000,
             'output_tokens': 0, 'total_events': 10, 'start_epoch': int(time.time()),
             'elapsed_seconds': 60, 'session_id': 'ctx-test',
-            'token_source': 'transcript', 'model': 'claude-opus-4-6'
+            'token_source': 'transcript', 'model': 'claude-opus-5-6'
         }))
         status, data = self.get('/api/status')
         self.assertEqual(status, 200)
         b = data['budget']
         self.assertEqual(b['context_window_size'], 1_000_000)
-        self.assertEqual(b['context_model'], 'claude-opus-4-6')
+        self.assertEqual(b['context_model'], 'claude-opus-5-6')
         self.assertEqual(b['context_source'], 'model')
 
     def test_context_window_new_1m_models(self):
-        """Claude Opus 4.8, Sonnet 5, Sonnet 4.6, Fable 5 all return 1M context."""
-        for model in ('claude-opus-4-8', 'claude-sonnet-5',
-                      'claude-sonnet-4-6', 'claude-fable-5'):
+        """Claude Fable 5.2, Opus 5.6, Sonnet 5.6, Haiku 5.5, Fable 5 all return 1M context."""
+        for model in ('claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6',
+                      'claude-haiku-5-5', 'claude-fable-5'):
             with self.subTest(model=model):
                 state_path = self.project_dir / '.lanekeep' / 'state.json'
                 state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -339,7 +339,7 @@ class ServerAPITestCase(unittest.TestCase):
             'action_count': 1, 'token_count': 10000, 'input_tokens': 10000,
             'output_tokens': 0, 'total_events': 2, 'start_epoch': int(time.time()),
             'elapsed_seconds': 10, 'session_id': 'ctx-test',
-            'token_source': 'transcript', 'model': 'claude-opus-4-6'
+            'token_source': 'transcript', 'model': 'claude-opus-5-6'
         }))
         os.environ['LANEKEEP_CONTEXT_WINDOW_SIZE'] = '500000'
         try:

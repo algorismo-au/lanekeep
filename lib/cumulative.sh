@@ -1,25 +1,32 @@
 #!/usr/bin/env bash
 # Cumulative stats tracking across sessions
 
+# shellcheck source=/dev/null
+source "${BASH_SOURCE[0]%/*}/pricing.sh"
+
 # Initialize empty cumulative file
 _cumulative_empty() {
   printf '{"version":1,"updated_at":"","total_sessions":0,"total_events":0,"total_actions":0,"total_tokens":0,"total_input_tokens":0,"total_output_tokens":0,"total_cache_creation_input_tokens":0,"total_cache_read_input_tokens":0,"total_time_seconds":0,"total_cost":0,"total_cache_savings":0}\n'
 }
 
 # Compute session cost from token counts + pricing table (with config overrides).
-# Args: model itoks cctoks crtoks otoks pricing_file config_file
-# Echoes two shell-eval lines:
+# Args: model itoks cctoks crtoks otoks pricing_file config_file [peak_itoks]
+# peak_itoks selects prompt-length rates; defaults to itoks.
+# Echoes three shell-eval lines:
 #   session_cost=<float>
 #   session_savings=<float>
-# Always exits 0; on missing pricing prints both as 0.
+#   session_unpriced=<true|false>   true: tokens were used but no rates exist
+# Always exits 0; on missing pricing prints cost and savings as 0.
 # Shared by cumulative_init (session finalization) and lib/cost-line.sh
 # (PR-body / JSON cost exporter) so pricing math has a single source of truth.
 cumulative::_calc_cost_jq() {
   local model="$1" itoks="$2" cctoks="$3" crtoks="$4" otoks="$5"
-  local pricing_file="$6" config_file="$7"
+  local pricing_file="$6" config_file="$7" peak="${8:-$2}"
 
   if [ -z "$model" ] || [ ! -f "$pricing_file" ]; then
-    printf 'session_cost=0\nsession_savings=0\n'
+    local _unpriced=false
+    [ -n "$model" ] && [ "$model" != "<synthetic>" ] && [ $((itoks + otoks)) -gt 0 ] && _unpriced=true
+    printf 'session_cost=0\nsession_savings=0\nsession_unpriced=%s\n' "$_unpriced"
     return 0
   fi
 
@@ -30,36 +37,37 @@ cumulative::_calc_cost_jq() {
 
   jq -r --arg model "$model" \
     --argjson itoks "$itoks" \
+    --argjson peak "$peak" \
     --argjson cctoks "$cctoks" \
     --argjson crtoks "$crtoks" \
     --argjson otoks "$otoks" \
-    --argjson overrides "$_ovr" '
-    ((.models[$model] // .models[($model | gsub("-[0-9]{8}$";""))]) // {}) as $base |
-    (($overrides[$model] // $overrides[($model | gsub("-[0-9]{8}$";""))]) // {}) as $ovr |
-    ($base + $ovr) as $p |
-    if ($p | has("input_per_mtok")) then
+    --argjson overrides "$_ovr" "$LANEKEEP_RATES_JQ"'
+    lk_rates(.models; $overrides; $model; ([$itoks, $peak] | max)) as $p |
+    if $p != null then
       ((([0, ($itoks - $cctoks - $crtoks)] | max) * $p.input_per_mtok
         + $cctoks * $p.cache_write_per_mtok
         + $crtoks * $p.cache_read_per_mtok
         + $otoks * $p.output_per_mtok) / 1000000) as $cost_raw |
       (($crtoks * ($p.input_per_mtok - $p.cache_read_per_mtok)) / 1000000) as $sav_raw |
       "session_cost=\($cost_raw * 1000000 | round / 1000000)",
-      "session_savings=\($sav_raw * 1000000 | round / 1000000)"
+      "session_savings=\($sav_raw * 1000000 | round / 1000000)",
+      "session_unpriced=false"
     else
-      "session_cost=0", "session_savings=0"
+      "session_cost=0", "session_savings=0",
+      "session_unpriced=\(($itoks + $otoks) > 0 and $model != "<synthetic>")"
     end
-  ' "$pricing_file" 2>/dev/null || printf 'session_cost=0\nsession_savings=0\n'
+  ' "$pricing_file" 2>/dev/null || printf 'session_cost=0\nsession_savings=0\nsession_unpriced=false\n'
 }
 
 # Persist a per-session summary file so cross-session aggregators can read
 # completed session data without depending on the rolling cumulative.json.
 # Args: sessions_dir session_id task_id model itoks otoks cctoks crtoks
-#       start_epoch elapsed cost savings
+#       start_epoch elapsed cost savings unpriced
 # Best-effort: never fails the caller.
 cumulative::_write_session_summary() {
   local sessions_dir="$1" sid="$2" tid="$3" model="$4"
   local itoks="$5" otoks="$6" cctoks="$7" crtoks="$8"
-  local start_epoch="$9" elapsed="${10}" cost="${11}" savings="${12}"
+  local start_epoch="$9" elapsed="${10}" cost="${11}" savings="${12}" unpriced="${13:-false}"
 
   [ -z "$sid" ] && return 0
   (umask 077; mkdir -p "$sessions_dir") || return 0
@@ -73,7 +81,8 @@ cumulative::_write_session_summary() {
     --argjson cctoks "$cctoks" --argjson crtoks "$crtoks" \
     --argjson start "$start_epoch" --argjson end_e "$end_epoch" \
     --argjson dur "$elapsed" \
-    --argjson cost "$cost" --argjson savings "$savings" '
+    --argjson cost "$cost" --argjson savings "$savings" \
+    --argjson unpriced "$unpriced" '
     {
       version: 1,
       session_id: $sid,
@@ -89,6 +98,7 @@ cumulative::_write_session_summary() {
       cost: $cost,
       cache_savings: $savings
     }
+    | if $unpriced then .cost_unknown = true else . end
     | if $tid == "" then del(.task_id) else . end
     | if $model == "" then del(.model) else . end
   ' > "${out}.tmp" 2>/dev/null && mv "${out}.tmp" "$out"
@@ -114,12 +124,13 @@ cumulative_init() {
 
   # Read previous session's final counters
   local prev_actions=0 prev_events=0 prev_tokens=0 prev_input_tokens=0 prev_output_tokens=0 prev_start=0
-  local prev_cache_creation=0 prev_cache_read=0 prev_model="" prev_session_id="" prev_task_id=""
+  local prev_peak_input=0 prev_cache_creation=0 prev_cache_read=0 prev_model="" prev_session_id="" prev_task_id=""
   eval "$(jq -r '
     "prev_actions=" + (.action_count // 0 | tostring | @sh),
     "prev_events=" + (.total_events // 0 | tostring | @sh),
     "prev_tokens=" + (.token_count // 0 | tostring | @sh),
     "prev_input_tokens=" + (.input_tokens // 0 | tostring | @sh),
+    "prev_peak_input=" + (.peak_input_tokens // .input_tokens // 0 | tostring | @sh),
     "prev_output_tokens=" + (.output_tokens // 0 | tostring | @sh),
     "prev_cache_creation=" + (.cache_creation_input_tokens // 0 | tostring | @sh),
     "prev_cache_read=" + (.cache_read_input_tokens // 0 | tostring | @sh),
@@ -132,6 +143,7 @@ cumulative_init() {
   [[ "$prev_events" =~ ^[0-9]+$ ]] || prev_events=0
   [[ "$prev_tokens" =~ ^[0-9]+$ ]] || prev_tokens=0
   [[ "$prev_input_tokens" =~ ^[0-9]+$ ]] || prev_input_tokens=0
+  [[ "$prev_peak_input" =~ ^[0-9]+$ ]] || prev_peak_input=0
   [[ "$prev_output_tokens" =~ ^[0-9]+$ ]] || prev_output_tokens=0
   [[ "$prev_cache_creation" =~ ^[0-9]+$ ]] || prev_cache_creation=0
   [[ "$prev_cache_read" =~ ^[0-9]+$ ]] || prev_cache_read=0
@@ -142,13 +154,13 @@ cumulative_init() {
   prev_per_agent=$(jq -c '.per_agent // {}' "$state" 2>/dev/null) || prev_per_agent='{}'
 
   # Compute session cost from pricing table (with config overrides)
-  local session_cost=0 session_savings=0
+  local session_cost=0 session_savings=0 session_unpriced=false
   local pricing_file="${LANEKEEP_DIR:-}/data/pricing.json"
   local config_file="${LANEKEEP_CONFIG_FILE:-}"
   eval "$(cumulative::_calc_cost_jq \
     "$prev_model" "$prev_input_tokens" "$prev_cache_creation" \
     "$prev_cache_read" "$prev_output_tokens" \
-    "$pricing_file" "$config_file")" || true
+    "$pricing_file" "$config_file" "$prev_peak_input")" || true
 
   # Compute elapsed time
   local now elapsed=0
@@ -173,7 +185,7 @@ cumulative_init() {
     "$sessions_dir" "$prev_session_id" "$prev_task_id" "$prev_model" \
     "$prev_input_tokens" "$prev_output_tokens" \
     "$prev_cache_creation" "$prev_cache_read" \
-    "$prev_start" "$elapsed" "$session_cost" "$session_savings"
+    "$prev_start" "$elapsed" "$session_cost" "$session_savings" "$session_unpriced"
 
   # Lock and update
   exec 8>"$lockfile"
@@ -198,6 +210,7 @@ cumulative_init() {
     --argjson secs "$elapsed" \
     --argjson cost "$session_cost" \
     --argjson savings "$session_savings" \
+    --argjson unpriced "$session_unpriced" \
     --arg model "$prev_model" \
     --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     --argjson pa "$prev_per_agent" '
@@ -213,6 +226,7 @@ cumulative_init() {
     .total_time_seconds += $secs |
     .total_cost = ((.total_cost // 0) + $cost) |
     .total_cache_savings = ((.total_cache_savings // 0) + $savings) |
+    if $unpriced then .unpriced_sessions = ((.unpriced_sessions // 0) + 1) else . end |
     if $model != "" then .last_model = $model else . end |
     # AG-006: fold per-agent buckets from the closing session into per-agent
     # cumulative counters. Only agents that had activity this session get a
