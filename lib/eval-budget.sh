@@ -47,7 +47,7 @@ estimate_tokens() {
   echo $(( (char_count + 3) / 4 ))
 }
 
-# shellcheck source=pricing.sh
+# shellcheck source=/dev/null
 source "${BASH_SOURCE[0]%/*}/pricing.sh"
 
 # Read real input token count from Claude Code transcript JSONL.

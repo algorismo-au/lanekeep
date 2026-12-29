@@ -4,6 +4,7 @@
 # jq: lk_rates($models; $ovr; $model; $prompt) is the model's rates for a prompt
 # of $prompt tokens with overrides applied, or null when any of the four is
 # missing (unpriced). Overrides win over both prompt-length rates.
+# shellcheck disable=SC2016  # single-quoted jq program — $ is jq syntax, not shell expansion
 LANEKEEP_RATES_JQ='
 def lk_rates($models; $ovr; $model; $prompt):
   ($model | sub("-[0-9]{8}$"; "")) as $short

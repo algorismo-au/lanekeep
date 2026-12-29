@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Cumulative stats tracking across sessions
 
-# shellcheck source=pricing.sh
+# shellcheck source=/dev/null
 source "${BASH_SOURCE[0]%/*}/pricing.sh"
 
 # Initialize empty cumulative file
