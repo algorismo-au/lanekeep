@@ -57,16 +57,16 @@ _write_state() {
 
 # --- AC 1: cost-line shape ---
 @test "cost-line emits expected format" {
-  _write_state 40000 5000 15000 10000 "claude-sonnet-4-6" "T-1"
+  _write_state 40000 5000 15000 10000 "claude-sonnet-5-6" "T-1"
   run "$TRACE_BIN" --summary cost-line
   [ "$status" -eq 0 ]
-  # $X.XX · 1 attempt · 14m · sonnet-4.6
-  [[ "$output" =~ ^\$[0-9]+\.[0-9]+\ ·\ 1\ attempt\ ·\ 14m\ ·\ sonnet-4\.6$ ]]
+  # $X.XX · 1 attempt · 14m · sonnet-5.6
+  [[ "$output" =~ ^\$[0-9]+\.[0-9]+\ ·\ 1\ attempt\ ·\ 14m\ ·\ sonnet-5\.6$ ]]
 }
 
 # --- AC 2: --with-savings adds segment after cost ---
 @test "--with-savings inserts savings segment between cost and attempts" {
-  _write_state 40000 5000 15000 10000 "claude-sonnet-4-6" "T-1"
+  _write_state 40000 5000 15000 10000 "claude-sonnet-5-6" "T-1"
   run "$TRACE_BIN" --summary cost-line --with-savings
   [ "$status" -eq 0 ]
   [[ "$output" =~ ^\$[0-9]+\.[0-9]+\ ·\ saved\ \$[0-9]+\.[0-9]+\ ·\ 1\ attempt\ ·\  ]]
@@ -74,7 +74,7 @@ _write_state() {
 
 # --- AC 3: --with-savings omits segment when savings == 0 ---
 @test "--with-savings omits savings when cache_read_tokens=0" {
-  _write_state 40000 0 0 10000 "claude-sonnet-4-6" "T-1"
+  _write_state 40000 0 0 10000 "claude-sonnet-5-6" "T-1"
   run "$TRACE_BIN" --summary cost-line --with-savings
   [ "$status" -eq 0 ]
   [[ "$output" != *"saved"* ]]
@@ -82,7 +82,7 @@ _write_state() {
 
 # --- AC 4: singular "1 attempt" not "1 attempts" ---
 @test "single attempt uses singular form" {
-  _write_state 1000 0 0 500 "claude-sonnet-4-6" "T-1"
+  _write_state 1000 0 0 500 "claude-sonnet-5-6" "T-1"
   run "$TRACE_BIN" --summary cost-line
   [ "$status" -eq 0 ]
   [[ "$output" == *"1 attempt · "* ]]
@@ -123,14 +123,14 @@ _write_state() {
 
 # --- AC 8: --task mismatch with no summaries → no-data ---
 @test "--task with no matching session or summary → exit 1" {
-  _write_state 1000 0 0 500 "claude-sonnet-4-6" "T-CURRENT"
+  _write_state 1000 0 0 500 "claude-sonnet-5-6" "T-CURRENT"
   run "$TRACE_BIN" --summary cost-line --task T-OTHER
   [ "$status" -eq 1 ]
 }
 
 # --- AC 9: --task matching current state.task_id → works ---
 @test "--task matching current task_id works like session scope" {
-  _write_state 1000 0 0 500 "claude-sonnet-4-6" "T-MATCH"
+  _write_state 1000 0 0 500 "claude-sonnet-5-6" "T-MATCH"
   run "$TRACE_BIN" --summary cost-line --task T-MATCH
   [ "$status" -eq 0 ]
   [[ "$output" == *"1 attempt"* ]]
@@ -138,14 +138,14 @@ _write_state() {
 
 # --- AC 10: env var LANEKEEP_TASK_ID drives scope ---
 @test "LANEKEEP_TASK_ID env drives task scope when no flag given" {
-  _write_state 1000 0 0 500 "claude-sonnet-4-6" "T-ENV"
+  _write_state 1000 0 0 500 "claude-sonnet-5-6" "T-ENV"
   LANEKEEP_TASK_ID=T-ENV run "$TRACE_BIN" --summary cost-line
   [ "$status" -eq 0 ]
 }
 
 # --- AC 11: JSON output shape ---
 @test "--summary json emits valid JSON with required fields" {
-  _write_state 40000 5000 15000 10000 "claude-sonnet-4-6" "T-1"
+  _write_state 40000 5000 15000 10000 "claude-sonnet-5-6" "T-1"
   run "$TRACE_BIN" --summary json
   [ "$status" -eq 0 ]
   # Valid JSON
@@ -157,12 +157,12 @@ _write_state() {
   [ "$(printf '%s' "$output" | jq '.cache_savings >= 0')" = "true" ]
   [ "$(printf '%s' "$output" | jq -r .attempts)" = "1" ]
   [ "$(printf '%s' "$output" | jq '.duration_seconds >= 800')" = "true" ]
-  [ "$(printf '%s' "$output" | jq -r '.models[0]')" = "sonnet-4.6" ]
+  [ "$(printf '%s' "$output" | jq -r '.models[0]')" = "sonnet-5.6" ]
 }
 
 # --- AC 12: JSON cache_savings always present (even when zero) ---
 @test "JSON cache_savings field is always present" {
-  _write_state 1000 0 0 500 "claude-sonnet-4-6" "T-1"
+  _write_state 1000 0 0 500 "claude-sonnet-5-6" "T-1"
   run "$TRACE_BIN" --summary json
   [ "$status" -eq 0 ]
   [ "$(printf '%s' "$output" | jq 'has("cache_savings")')" = "true" ]
@@ -202,29 +202,29 @@ _write_state() {
 
 # --- Unit tests for pure formatters (sourced directly) ---
 
-@test "_normalize_model: claude-sonnet-4-6-20260101 → sonnet-4.6" {
+@test "_normalize_model: claude-sonnet-5-6-20260101 → sonnet-5.6" {
   source "$LANEKEEP_DIR/lib/cost-line.sh"
-  [ "$(cost_line::_normalize_model "claude-sonnet-4-6-20260101")" = "sonnet-4.6" ]
+  [ "$(cost_line::_normalize_model "claude-sonnet-5-6-20260101")" = "sonnet-5.6" ]
 }
 
-@test "_normalize_model: claude-opus-4-7 → opus-4.7" {
+@test "_normalize_model: claude-opus-5-6 → opus-5.6" {
   source "$LANEKEEP_DIR/lib/cost-line.sh"
-  [ "$(cost_line::_normalize_model "claude-opus-4-7")" = "opus-4.7" ]
+  [ "$(cost_line::_normalize_model "claude-opus-5-6")" = "opus-5.6" ]
 }
 
-@test "_normalize_model: claude-haiku-4-5-20251001 → haiku-4.5" {
+@test "_normalize_model: claude-haiku-5-5-20261007 → haiku-5.5" {
   source "$LANEKEEP_DIR/lib/cost-line.sh"
-  [ "$(cost_line::_normalize_model "claude-haiku-4-5-20251001")" = "haiku-4.5" ]
+  [ "$(cost_line::_normalize_model "claude-haiku-5-5-20261007")" = "haiku-5.5" ]
 }
 
-@test "_normalize_model: claude-opus-4-8 → opus-4.8" {
+@test "_normalize_model: claude-fable-5-2 → fable-5.2" {
   source "$LANEKEEP_DIR/lib/cost-line.sh"
-  [ "$(cost_line::_normalize_model "claude-opus-4-8")" = "opus-4.8" ]
+  [ "$(cost_line::_normalize_model "claude-fable-5-2")" = "fable-5.2" ]
 }
 
-@test "_normalize_model: claude-sonnet-5 → sonnet-5" {
+@test "_normalize_model: claude-mythos-5 → mythos-5" {
   source "$LANEKEEP_DIR/lib/cost-line.sh"
-  [ "$(cost_line::_normalize_model "claude-sonnet-5")" = "sonnet-5" ]
+  [ "$(cost_line::_normalize_model "claude-mythos-5")" = "mythos-5" ]
 }
 
 @test "_normalize_model: claude-fable-5 → fable-5" {
@@ -250,8 +250,8 @@ _write_state() {
 
 @test "_join_models_capped: 2 models → joined with +" {
   source "$LANEKEEP_DIR/lib/cost-line.sh"
-  result=$(printf 'sonnet-4.6\nopus-4.7\n' | cost_line::_join_models_capped)
-  [ "$result" = "sonnet-4.6+opus-4.7" ]
+  result=$(printf 'sonnet-5.6\nopus-5.6\n' | cost_line::_join_models_capped)
+  [ "$result" = "sonnet-5.6+opus-5.6" ]
 }
 
 @test "_fmt_duration: 38s / 14m / 1h22m" {
@@ -271,29 +271,29 @@ _write_state() {
 
 @test "_dedup_models: preserves chronological order, removes dupes" {
   source "$LANEKEEP_DIR/lib/cost-line.sh"
-  result=$(printf 'claude-sonnet-4-6\nclaude-opus-4-7\nclaude-sonnet-4-6\n' | \
+  result=$(printf 'claude-sonnet-5-6\nclaude-opus-5-6\nclaude-sonnet-5-6\n' | \
     cost_line::_dedup_models | tr '\n' ',')
-  [ "$result" = "sonnet-4.6,opus-4.7," ]
+  [ "$result" = "sonnet-5.6,opus-5.6," ]
 }
 
 # --- Cross-session aggregation ---------------------------------------------
 
 @test "task scope: 2 archived attempts + current session aggregates to 3 attempts" {
-  _write_summary "20260101-100000-1" "T-99" "claude-sonnet-4-6" 0.150 0.020 600
-  _write_summary "20260101-110000-2" "T-99" "claude-opus-4-7"   0.300 0.050 500
-  _write_state 2000 0 0 1000 "claude-sonnet-4-6" "T-99"
+  _write_summary "20260101-100000-1" "T-99" "claude-sonnet-5-6" 0.150 0.020 600
+  _write_summary "20260101-110000-2" "T-99" "claude-opus-5-6"   0.300 0.050 500
+  _write_state 2000 0 0 1000 "claude-sonnet-5-6" "T-99"
   run "$TRACE_BIN" --summary cost-line --task T-99
   [ "$status" -eq 0 ]
   [[ "$output" == *"3 attempts"* ]]
   # Cost ~ 0.150 + 0.300 + current — strictly > 0.45
   [[ "$output" =~ \$0\.[4-9][0-9] ]]
   # Both models present, chronological
-  [[ "$output" == *"sonnet-4.6+opus-4.7"* ]]
+  [[ "$output" == *"sonnet-5.6+opus-5.6"* ]]
 }
 
 @test "task scope: filter excludes summaries for other tasks" {
-  _write_summary "20260101-100000-1" "T-99"    "claude-sonnet-4-6" 0.999 0 100
-  _write_summary "20260101-110000-2" "T-OTHER" "claude-opus-4-7"   9.999 0 100
+  _write_summary "20260101-100000-1" "T-99"    "claude-sonnet-5-6" 0.999 0 100
+  _write_summary "20260101-110000-2" "T-OTHER" "claude-opus-5-6"   9.999 0 100
   _write_state 0 0 0 0 "" ""   # no current activity → only summaries count
   run "$TRACE_BIN" --summary cost-line --task T-99
   [ "$status" -eq 0 ]
@@ -304,8 +304,8 @@ _write_state() {
 }
 
 @test "task scope: current session NOT double-counted when its summary also exists" {
-  _write_summary "test-session-001" "T-99" "claude-sonnet-4-6" 0.100 0 100
-  _write_state 1000 0 0 500 "claude-sonnet-4-6" "T-99"
+  _write_summary "test-session-001" "T-99" "claude-sonnet-5-6" 0.100 0 100
+  _write_state 1000 0 0 500 "claude-sonnet-5-6" "T-99"
   run "$TRACE_BIN" --summary cost-line --task T-99
   [ "$status" -eq 0 ]
   # Current session has session_id=test-session-001; the summary with the
@@ -314,15 +314,15 @@ _write_state() {
 }
 
 @test "task scope: no archived match AND no current match → exit 1" {
-  _write_state 1000 0 0 500 "claude-sonnet-4-6" "T-X"
+  _write_state 1000 0 0 500 "claude-sonnet-5-6" "T-X"
   run "$TRACE_BIN" --summary cost-line --task T-MISSING
   [ "$status" -eq 1 ]
 }
 
 @test "task scope: JSON output reports total attempts and resolved id" {
-  _write_summary "20260101-100000-1" "T-99" "claude-sonnet-4-6" 0.150 0.020 600
-  _write_summary "20260101-110000-2" "T-99" "claude-opus-4-7"   0.300 0.050 500
-  _write_state 2000 0 0 1000 "claude-sonnet-4-6" "T-99"
+  _write_summary "20260101-100000-1" "T-99" "claude-sonnet-5-6" 0.150 0.020 600
+  _write_summary "20260101-110000-2" "T-99" "claude-opus-5-6"   0.300 0.050 500
+  _write_state 2000 0 0 1000 "claude-sonnet-5-6" "T-99"
   run "$TRACE_BIN" --summary json --task T-99
   [ "$status" -eq 0 ]
   printf '%s' "$output" | jq . >/dev/null
@@ -330,17 +330,17 @@ _write_state() {
   [ "$(printf '%s' "$output" | jq -r .id)" = "T-99" ]
   [ "$(printf '%s' "$output" | jq -r .attempts)" = "3" ]
   [ "$(printf '%s' "$output" | jq -r '.models | length')" = "2" ]
-  [ "$(printf '%s' "$output" | jq -r '.models[0]')" = "sonnet-4.6" ]
-  [ "$(printf '%s' "$output" | jq -r '.models[1]')" = "opus-4.7" ]
+  [ "$(printf '%s' "$output" | jq -r '.models[0]')" = "sonnet-5.6" ]
+  [ "$(printf '%s' "$output" | jq -r '.models[1]')" = "opus-5.6" ]
 }
 
 @test "session scope: --session <archived-id> looks up summary file" {
-  _write_summary "archived-only" "T-X" "claude-opus-4-7" 0.250 0.030 420
+  _write_summary "archived-only" "T-X" "claude-opus-5-6" 0.250 0.030 420
   _write_state 0 0 0 0 "" ""
   run "$TRACE_BIN" --summary cost-line --session archived-only
   [ "$status" -eq 0 ]
   [[ "$output" == *"1 attempt"* ]]
-  [[ "$output" == *"opus-4.7"* ]]
+  [[ "$output" == *"opus-5.6"* ]]
   [[ "$output" == *"7m"* ]]   # 420s = 7m
 }
 
@@ -355,7 +355,7 @@ _write_state() {
     action_count:5, token_count:1500, input_tokens:1000, output_tokens:500,
     cache_creation_input_tokens:0, cache_read_input_tokens:0, total_events:10,
     start_epoch:$s, session_id:"finalized-session", task_id:"T-FIN",
-    model:"claude-sonnet-4-6"
+    model:"claude-sonnet-5-6"
   }' > "$prev_state"
 
   LANEKEEP_STATE_FILE="$prev_state" \
@@ -367,7 +367,7 @@ _write_state() {
   [ -f "$summary" ]
   [ "$(jq -r .session_id "$summary")" = "finalized-session" ]
   [ "$(jq -r .task_id "$summary")" = "T-FIN" ]
-  [ "$(jq -r .model "$summary")" = "claude-sonnet-4-6" ]
+  [ "$(jq -r .model "$summary")" = "claude-sonnet-5-6" ]
   [ "$(jq -r .input_tokens "$summary")" = "1000" ]
   [ "$(jq '.cost > 0' "$summary")" = "true" ]
 }
@@ -398,7 +398,7 @@ _write_state() {
     action_count:5, token_count:1500, input_tokens:1000, output_tokens:500,
     cache_creation_input_tokens:0, cache_read_input_tokens:0, total_events:10,
     start_epoch:$s, session_id:"no-task-session", task_id:"",
-    model:"claude-sonnet-4-6"
+    model:"claude-sonnet-5-6"
   }' > "$prev_state"
 
   LANEKEEP_STATE_FILE="$prev_state" \

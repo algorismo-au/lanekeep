@@ -688,7 +688,7 @@ class TestConfigMerge(_ServerTestCase):
             'input_tokens': 50000,
             'output_tokens': 25000,
             'token_source': 'transcript',
-            'model': 'claude-opus-4-6',
+            'model': 'claude-opus-5-6',
         }
         (cls._project_dir / '.lanekeep' / 'state.json').write_text(json.dumps(state))
 
@@ -710,11 +710,11 @@ class TestConfigMerge(_ServerTestCase):
         self.assertEqual(b['output_tokens'], 25000)
 
     def test_context_window_from_model(self):
-        """model=claude-opus-4-6 → context_window_size=1,000,000."""
+        """model=claude-opus-5-6 → context_window_size=1,000,000."""
         _, data = self.get('/api/status')
         b = data['budget']
         self.assertEqual(b['context_window_size'], 1_000_000)
-        self.assertEqual(b['context_model'], 'claude-opus-4-6')
+        self.assertEqual(b['context_model'], 'claude-opus-5-6')
 
     def test_env_override_max_actions(self):
         """LANEKEEP_MAX_ACTIONS env var overrides project config."""
@@ -1084,7 +1084,7 @@ class TestConfigMergeLayering(_ServerTestCase):
             'total_output_tokens': 5000,
             'session_start': '2026-03-15T10:00:00Z',
             'session_id': 'test-merge-layer',
-            'model': 'claude-opus-4-6',
+            'model': 'claude-opus-5-6',
         }
         (cls._project_dir / '.lanekeep' / 'state.json').write_text(json.dumps(state))
 

@@ -2,6 +2,12 @@
   "version": 1,
   "description": "Model pricing in USD per million tokens. Override via lanekeep.json budget.pricing_overrides.",
   "models": {
+    "claude-fable-5-2": {
+      "input_per_mtok": 8.00,
+      "output_per_mtok": 40.00,
+      "cache_write_per_mtok": 10.00,
+      "cache_read_per_mtok": 0.20
+    },
     "claude-fable-5-1": {
       "input_per_mtok": 10.00,
       "output_per_mtok": 50.00,
@@ -13,6 +19,12 @@
       "output_per_mtok": 50.00,
       "cache_write_per_mtok": 12.50,
       "cache_read_per_mtok": 1.00
+    },
+    "claude-opus-5-6": {
+      "input_per_mtok": 4.00,
+      "output_per_mtok": 20.00,
+      "cache_write_per_mtok": 5.00,
+      "cache_read_per_mtok": 0.20
     },
     "claude-opus-5-5": {
       "input_per_mtok": 4.00,
@@ -44,11 +56,17 @@
       "cache_write_per_mtok": 6.25,
       "cache_read_per_mtok": 0.50
     },
+    "claude-sonnet-5-6": {
+      "input_per_mtok": 2.00,
+      "output_per_mtok": 10.00,
+      "cache_write_per_mtok": 2.50,
+      "cache_read_per_mtok": 0.10
+    },
     "claude-sonnet-5-5": {
       "input_per_mtok": 2.00,
       "output_per_mtok": 10.00,
       "cache_write_per_mtok": 2.50,
-      "cache_read_per_mtok": 0.20
+      "cache_read_per_mtok": 0.10
     },
     "claude-sonnet-5": {
       "input_per_mtok": 2.00,
@@ -61,6 +79,12 @@
       "output_per_mtok": 15.00,
       "cache_write_per_mtok": 3.75,
       "cache_read_per_mtok": 0.30
+    },
+    "claude-haiku-5-5": {
+      "input_per_mtok": 0.50,
+      "output_per_mtok": 2.50,
+      "cache_write_per_mtok": 0.625,
+      "cache_read_per_mtok": 0.05
     },
     "claude-haiku-4-5-20251001": {
       "input_per_mtok": 1.00,

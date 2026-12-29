@@ -470,7 +470,7 @@ fallback. TaskSpec constrains tools and budget; immutable after startup.
 | `cache_read_input_tokens` | Tokens served from prompt cache this turn |
 | `token_count` | `input_tokens + output_tokens` |
 | `token_source` | `"transcript"` or `"estimate"` |
-| `model` | Model name from transcript (e.g. `claude-opus-4-6`) |
+| `model` | Model name from transcript (e.g. `claude-opus-5-6`) |
 | `task_id` | Current `LANEKEEP_TASK_ID` env value (empty when scope unused) |
 | `task_action_count` | Actions since last `task_id` change |
 | `task_input_tokens` | Input tokens (transcript snapshot or estimated) since last `task_id` change |
@@ -840,7 +840,7 @@ beyond pattern matching. The goal is read from [TaskSpec](#budget--taskspec)
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `evaluators.semantic.enabled` | bool | `false` | Enable LLM-based evaluation |
-| `evaluators.semantic.model` | string | `claude-haiku-4-5-20251001` | Claude model |
+| `evaluators.semantic.model` | string | `claude-opus-5-6` | Claude model |
 | `evaluators.semantic.tools` | array | `["Bash","Write","Edit"]` | Tools to evaluate |
 | `evaluators.semantic.provider` | string | `"anthropic"` | LLM provider |
 | `evaluators.semantic.api_key_env` | string | `"ANTHROPIC_API_KEY"` | Env var for API key |
@@ -1165,7 +1165,7 @@ lanekeep demo                # Run demo
 lanekeep trace [--follow]    # View / live tail audit log
 lanekeep trace clear --older-than 7d
 lanekeep trace --summary cost-line [--with-savings]   # One-line cost summary for PR bodies:
-                                                      #   $0.43 · 2 attempts · 14 min · sonnet-4.6
+                                                      #   $0.43 · 2 attempts · 14 min · sonnet-5.6
 lanekeep trace --summary json                          # Structured equivalent (cost, attempts,
                                                       # duration_seconds, cache_savings, models[])
                                                       # Scope: --task <id> | --session <id>

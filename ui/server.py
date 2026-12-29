@@ -31,16 +31,20 @@ VALID_DECISIONS = {'deny', 'warn', 'ask', 'allow'}
 
 # Model name → context window size (tokens)
 _MODEL_CONTEXT_WINDOWS = {
+    'claude-fable-5-2': 1_000_000,
     'claude-fable-5-1': 1_000_000,
     'claude-fable-5': 1_000_000,
+    'claude-opus-5-6': 1_000_000,
     'claude-opus-5-5': 1_000_000,
     'claude-opus-5': 1_000_000,
     'claude-opus-4-8': 1_000_000,
     'claude-opus-4-7': 1_000_000,
     'claude-opus-4-6': 1_000_000,
+    'claude-sonnet-5-6': 1_000_000,
     'claude-sonnet-5-5': 1_000_000,
     'claude-sonnet-5': 1_000_000,
     'claude-sonnet-4-6': 1_000_000,
+    'claude-haiku-5-5': 1_000_000,
     'claude-haiku-4-5': 200_000,
 }
 _DEFAULT_CONTEXT_WINDOW = 200_000
@@ -48,12 +52,12 @@ _DEFAULT_CONTEXT_WINDOW = 200_000
 
 def _infer_context_window(model_name: str) -> int:
     """Map a model name to its context window size.
-    Tries exact match, then strips date suffix (e.g. claude-sonnet-4-5-20250514)."""
+    Tries exact match, then strips date suffix (-YYYYMMDD)."""
     if not model_name:
         return _DEFAULT_CONTEXT_WINDOW
     if model_name in _MODEL_CONTEXT_WINDOWS:
         return _MODEL_CONTEXT_WINDOWS[model_name]
-    # Strip date suffix: "claude-sonnet-4-5-20250514" → "claude-sonnet-4-5"
+    # Strip date suffix: "<model>-YYYYMMDD" → "<model>"
     stripped = re.sub(r'-\d{8}$', '', model_name)
     if stripped in _MODEL_CONTEXT_WINDOWS:
         return _MODEL_CONTEXT_WINDOWS[stripped]
@@ -87,7 +91,7 @@ def _compute_cost(model: str, input_toks: int, cache_create_toks: int,
         return None, None
     pricing = dict(models.get(model) or {})
     if not pricing:
-        # Strip date suffix: "claude-sonnet-4-5-20250514" → "claude-sonnet-4-5"
+        # Strip date suffix: "<model>-YYYYMMDD" → "<model>"
         stripped = re.sub(r'-\d{8}$', '', model)
         pricing = dict(models.get(stripped) or {})
     if not pricing:
