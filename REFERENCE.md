@@ -840,7 +840,7 @@ beyond pattern matching. The goal is read from [TaskSpec](#budget--taskspec)
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `evaluators.semantic.enabled` | bool | `false` | Enable LLM-based evaluation |
-| `evaluators.semantic.model` | string | `claude-opus-5-6` | Claude model |
+| `evaluators.semantic.model` | string | `claude-haiku-5-5` | Claude model |
 | `evaluators.semantic.tools` | array | `["Bash","Write","Edit"]` | Tools to evaluate |
 | `evaluators.semantic.provider` | string | `"anthropic"` | LLM provider |
 | `evaluators.semantic.api_key_env` | string | `"ANTHROPIC_API_KEY"` | Env var for API key |
