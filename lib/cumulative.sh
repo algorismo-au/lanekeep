@@ -40,7 +40,7 @@ cumulative::_calc_cost_jq() {
     --argjson crtoks "$crtoks" \
     --argjson otoks "$otoks" \
     --argjson overrides "$_ovr" "$LANEKEEP_RATES_JQ"'
-    lk_rates(.models; $overrides; $model) as $p |
+    lk_rates(.models; $overrides; $model; $itoks) as $p |
     if $p != null then
       ((([0, ($itoks - $cctoks - $crtoks)] | max) * $p.input_per_mtok
         + $cctoks * $p.cache_write_per_mtok

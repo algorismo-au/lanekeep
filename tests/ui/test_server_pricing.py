@@ -29,6 +29,23 @@ class TestUnlistedModel(unittest.TestCase):
                                            pricing_overrides=ovr), (None, None))
 
 
+class TestPromptSizePricing(unittest.TestCase):
+
+    def _cost(self, prompt, overrides=None):
+        return srv._compute_cost('claude-haiku-5-5', prompt, 0, 0, 1_000_000,
+                                 pricing_overrides=overrides)[0]
+
+    def test_boundary_prompt_pays_lower_rate(self):
+        self.assertEqual(self._cost(100_000), 0.51)
+
+    def test_longer_prompt_pays_higher_rate(self):
+        self.assertEqual(self._cost(200_000), 2.6)
+
+    def test_override_wins_over_both_rates(self):
+        ovr = {'claude-haiku-5-5': {'input_per_mtok': 1.0, 'output_per_mtok': 1.0}}
+        self.assertEqual(self._cost(200_000, ovr), 1.2)
+
+
 class TestEstimates(unittest.TestCase):
 
     def setUp(self):

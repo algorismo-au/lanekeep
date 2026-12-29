@@ -82,14 +82,19 @@ def _load_pricing():
         return {}
 
 
-def _resolve_pricing(model: str, pricing_overrides: dict = None):
-    """Rates for a model with overrides applied, or None when unpriced."""
+def _resolve_pricing(model: str, pricing_overrides: dict = None,
+                     prompt_tokens: int = 0):
+    """Rates for a model with overrides applied, or None when unpriced.
+    A model with a long_prompt block switches rates above its threshold."""
     models = _load_pricing()
     if not model or not models:
         return None
     # Strip date suffix: "<model>-YYYYMMDD" → "<model>"
     stripped = re.sub(r'-\d{8}$', '', model)
     pricing = dict(models.get(model) or models.get(stripped) or {})
+    long_prompt = pricing.pop('long_prompt', None)
+    if long_prompt and prompt_tokens > long_prompt['over_tokens']:
+        pricing.update(long_prompt)
     ovr = (pricing_overrides or {}).get(model) or (pricing_overrides or {}).get(stripped)
     if isinstance(ovr, dict):
         pricing.update(ovr)
@@ -113,7 +118,7 @@ def _compute_cost(model: str, input_toks: int, cache_create_toks: int,
                   cache_read_toks: int, output_toks: int,
                   pricing_overrides: dict = None):
     """Compute session cost and cache savings. Returns (cost, savings) or (None, None)."""
-    pricing = _resolve_pricing(model, pricing_overrides)
+    pricing = _resolve_pricing(model, pricing_overrides, input_toks)
     if not pricing:
         return None, None
     non_cached = max(0, input_toks - cache_create_toks - cache_read_toks)

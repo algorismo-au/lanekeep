@@ -81,10 +81,17 @@
       "cache_read_per_mtok": 0.30
     },
     "claude-haiku-5-5": {
-      "input_per_mtok": 0.50,
-      "output_per_mtok": 2.50,
-      "cache_write_per_mtok": 0.625,
-      "cache_read_per_mtok": 0.05
+      "input_per_mtok": 0.10,
+      "output_per_mtok": 0.50,
+      "cache_write_per_mtok": 0.125,
+      "cache_read_per_mtok": 0.01,
+      "long_prompt": {
+        "over_tokens": 100000,
+        "input_per_mtok": 0.50,
+        "output_per_mtok": 2.50,
+        "cache_write_per_mtok": 0.625,
+        "cache_read_per_mtok": 0.05
+      }
     },
     "claude-haiku-4-5-20251001": {
       "input_per_mtok": 1.00,

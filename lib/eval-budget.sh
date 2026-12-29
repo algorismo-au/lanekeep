@@ -619,7 +619,7 @@ budget_eval() {
         --argjson crtoks "$cache_read_st" \
         --argjson otoks "$output_tokens_st" \
         --argjson overrides "$_cost_ovr" "$LANEKEEP_RATES_JQ"'
-        lk_rates(.models; $overrides; $model) as $p |
+        lk_rates(.models; $overrides; $model; $itoks) as $p |
         if $p != null then
           ((([0, ($itoks - $cctoks - $crtoks)] | max) * $p.input_per_mtok
             + $cctoks * $p.cache_write_per_mtok
@@ -718,7 +718,7 @@ budget_eval() {
           --argjson crtoks "$cache_read_st" \
           --argjson otoks "$task_output_tokens_st" \
           --argjson overrides "$_tcost_ovr" "$LANEKEEP_RATES_JQ"'
-          lk_rates(.models; $overrides; $model) as $p |
+          lk_rates(.models; $overrides; $model; $itoks) as $p |
           if $p != null then
             ((([0, ($itoks - $cctoks - $crtoks)] | max) * $p.input_per_mtok
               + $cctoks * $p.cache_write_per_mtok
