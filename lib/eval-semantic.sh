@@ -218,7 +218,7 @@ _semantic_call_llm() {
   case "$provider" in
     anthropic)
       local body
-      body=$(printf '{"model":"%s","max_tokens":256,"messages":[{"role":"user","content":"%s"}]}' \
+      body=$(printf '{"model":"%s","max_tokens":4096,"messages":[{"role":"user","content":"%s"}]}' \
         "$(_json_escape "$model")" "$(_json_escape "$prompt")")
       raw=$(printf 'x-api-key: %s' "$api_key" | curl -s --max-time "$timeout_s" \
         -H @- \
@@ -226,8 +226,8 @@ _semantic_call_llm() {
         -H "content-type: application/json" \
         -d "$body" \
         "https://api.anthropic.com/v1/messages" 2>/dev/null) || true
-      # Extract text content
-      raw=$(printf '%s' "$raw" | jq -r '.content[0].text // empty' 2>/dev/null)
+      # Extract text blocks; a thinking block can come first
+      raw=$(printf '%s' "$raw" | jq -r '[.content[]? | select(.type == "text") | .text] | join("")' 2>/dev/null)
       ;;
     openai)
       local body
